@@ -67,6 +67,69 @@ describe('GET /stats', () => {
     expect(s.recent).toHaveLength(5);
   });
 
+  it('returns empty insights with no payments', async () => {
+    const { insights } = await stats();
+    expect(insights.streakDays).toBe(0);
+    expect(insights.heatmap).toHaveLength(28);
+    expect(insights.heatmap[0]!.date).toBe('2026-11-09');
+    expect(insights.heatmap.at(-1)!.date).toBe('2026-12-06');
+    expect(insights.bestDay).toBeNull();
+    expect(insights.hourly).toEqual(Array.from({ length: 24 }, () => 0));
+    expect(insights.topCustomers).toEqual([]);
+    expect(insights.averageTicketCents).toBeNull();
+    expect(insights.largestPayment).toBeNull();
+  });
+
+  it('counts the streak back from today, or from yesterday while today is still open', async () => {
+    const repo = new PaymentsRepo(redis);
+    // Paid on 3, 4 and 5 Dec; nothing on 2 Dec; 1 Dec doesn't count (gap).
+    for (const day of ['01', '03', '04', '05']) {
+      await repo.save(fakePayment(`2026-12-${day}T10:00:00Z`));
+    }
+    await repo.save(fakePayment('2026-12-02T10:00:00Z', { status: 'failed' })); // declined: no
+    let s = await stats();
+    expect(s.insights).toMatchObject({ streakDays: 3, streakIncludesToday: false });
+
+    await repo.save(fakePayment('2026-12-06T07:00:00Z'));
+    s = await stats();
+    expect(s.insights).toMatchObject({ streakDays: 4, streakIncludesToday: true });
+  });
+
+  it('finds the best day, busy hours, top customers and ticket sizes in local time', async () => {
+    const repo = new PaymentsRepo(redis);
+    const pay = (at: string, amountCents: number, customerName: string) =>
+      repo.save(fakePayment(at, { amountCents, customerName }));
+    await pay('2026-11-20T10:00:00Z', 50000, 'dana levi'); // 12:00 local, outside 7 days
+    await pay('2026-11-20T11:30:00Z', 25000, 'Dana Levi'); // same customer, 13:30; latest spelling wins
+    await pay('2026-12-04T10:15:00Z', 9000, 'Omer Cohen'); // 12:15
+    await pay('2026-12-05T06:00:00Z', 3000, 'Noa Bar'); // 08:00
+    await pay('2026-12-06T08:00:00Z', 90000, 'Omer Cohen'); // today: not a "best day" yet
+    await repo.save(fakePayment('2026-12-05T07:00:00Z', { amountCents: 99999, status: 'failed' }));
+
+    const { insights } = await stats();
+    expect(insights.bestDay).toEqual({ date: '2026-11-20', collectedCents: 75000 });
+    expect(insights.hourly[12]).toBe(2);
+    expect(insights.hourly[13]).toBe(1);
+    expect(insights.hourly[8]).toBe(1);
+    expect(insights.hourly[10]).toBe(1);
+    expect(insights.hourly.reduce((a, b) => a + b, 0)).toBe(5);
+    expect(insights.topCustomers).toEqual([
+      { name: 'Omer Cohen', collectedCents: 99000, count: 2 },
+      { name: 'Dana Levi', collectedCents: 75000, count: 2 },
+      { name: 'Noa Bar', collectedCents: 3000, count: 1 },
+    ]);
+    expect(insights.averageTicketCents).toBe(34000); // (9000 + 3000 + 90000) / 3
+    expect(insights.largestPayment).toMatchObject({
+      amountCents: 90000,
+      customerName: 'Omer Cohen',
+    });
+    expect(insights.heatmap.find((d) => d.date === '2026-12-05')).toEqual({
+      date: '2026-12-05',
+      collectedCents: 3000,
+      count: 1,
+    });
+  });
+
   it('rejects an invalid time zone', async () => {
     const app = await makeApp({ now: () => now });
     const res = await app.inject({

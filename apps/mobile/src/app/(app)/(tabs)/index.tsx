@@ -37,6 +37,7 @@ import {
   Confetti,
   EmptyState,
   GoalRing,
+  InsightsSection,
   headerIcon,
   LoadingState,
   PaymentTile,
@@ -238,6 +239,15 @@ function Dashboard({ stats, doneId }: { stats: StatsResponse; doneId: string | n
       </View>
       <View style={styles.pad}>
         {display === 'today' ? <TodayCard stats={stats} /> : <WeekCard stats={stats} />}
+      </View>
+
+      {/* Insights */}
+      <View style={styles.sectionHead}>
+        <Text style={styles.section}>Insights</Text>
+        <Text color={colors.text.tertiary}>Last 4 weeks</Text>
+      </View>
+      <View style={styles.pad} testID="insights">
+        <InsightsSection stats={stats} />
       </View>
 
       <BottomSheet open={pickerOpen} onClose={() => setPickerOpen(false)} title="Display">

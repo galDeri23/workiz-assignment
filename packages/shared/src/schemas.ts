@@ -216,6 +216,34 @@ const PeriodSchema = z.object({
   previousCollectedCents: z.number().int(),
 });
 
+/** Days in the insights window (four calendar weeks, ending today). */
+export const INSIGHTS_DAYS = 28;
+
+const InsightsSchema = z.object({
+  /** Consecutive days with a paid payment, ending today (or yesterday, if today has none yet). */
+  streakDays: z.number().int(),
+  /** Whether today already counts toward the streak. */
+  streakIncludesToday: z.boolean(),
+  /** INSIGHTS_DAYS days, oldest first, ending today; paid payments only. */
+  heatmap: z.array(
+    z.object({ date: z.string(), collectedCents: z.number().int(), count: z.number().int() }),
+  ),
+  /** Best day in the window before today; null when nothing was collected. */
+  bestDay: z.object({ date: z.string(), collectedCents: z.number().int() }).nullable(),
+  /** Paid payments per local hour (0–23) over the window. */
+  hourly: z.array(z.number().int()).length(24),
+  /** Top customers by amount collected over the window, at most 3. */
+  topCustomers: z.array(
+    z.object({ name: z.string(), collectedCents: z.number().int(), count: z.number().int() }),
+  ),
+  /** Over the last 7 days, paid payments only; null when there were none. */
+  averageTicketCents: z.number().int().nullable(),
+  largestPayment: z
+    .object({ amountCents: z.number().int(), customerName: z.string(), createdAt: z.string() })
+    .nullable(),
+});
+export type Insights = z.infer<typeof InsightsSchema>;
+
 export const StatsResponseSchema = z.object({
   timeZone: z.string(),
   /** Today so far, compared with yesterday up to the same time. */
@@ -230,6 +258,7 @@ export const StatsResponseSchema = z.object({
   /** Succeeded ÷ all attempts over the last 7 days; null when there were none. */
   successRate: z.number().min(0).max(1).nullable(),
   recent: z.array(PaymentSchema),
+  insights: InsightsSchema,
 });
 export type StatsResponse = z.infer<typeof StatsResponseSchema>;
 

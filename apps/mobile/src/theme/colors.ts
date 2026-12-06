@@ -20,6 +20,8 @@ export const colors = {
     purple: '#D574E4',
     yellow: '#F9D400',
   },
+  /** Heatmap shades, none → busiest: grey, then Workiz yellow getting deeper. */
+  heat: ['#EEEEEF', '#FDF1B3', '#FBE479', '#F9D400', '#D9B400'],
   pill: {
     neutral: { bg: '#DEE2E3', fg: '#3B4B52' },
     purple: { bg: '#F6E3F9', fg: '#D574E4' },

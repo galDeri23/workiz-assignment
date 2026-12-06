@@ -1,27 +1,33 @@
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { X } from 'lucide-react-native';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useAuth } from '@/lib/auth/AuthProvider';
 import { colors, fonts, spacing } from '@/theme';
 import { Button, Text } from '@/ui';
 
 /**
- * First screen when signed out, as in the Workiz app: "Let's get started!" with sign-up
- * and login. Sign-up isn't part of this demo, so it explains that instead.
+ * "Let's get started!" after the intro slides, as in the Workiz app: sign-up or login.
+ * Sign-up isn't part of this demo, so it explains that instead. X goes back to the intro.
  */
 export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
-  const { state } = useAuth();
   const [note, setNote] = useState(false);
-
-  // An expired session goes straight to Login, which explains what happened.
-  if (state.status === 'signedOut' && state.reason === 'expired') return <Redirect href="/login" />;
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <StatusBar style="dark" />
+      <Pressable
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/onboarding'))}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        hitSlop={12}
+        style={styles.close}
+        testID="welcome-close"
+      >
+        <X size={30} color={colors.text.primary} strokeWidth={1.5} />
+      </Pressable>
       <View style={styles.body}>
         <Text style={styles.title} accessibilityRole="header">
           {'LET’S\nGET\nSTARTED!'}
@@ -59,6 +65,7 @@ export default function WelcomeScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg.card },
+  close: { alignSelf: 'flex-start', padding: spacing.lg, marginLeft: spacing.xs },
   body: { flex: 1, justifyContent: 'center', paddingHorizontal: spacing.screen },
   title: {
     fontFamily: fonts.extrabold,
