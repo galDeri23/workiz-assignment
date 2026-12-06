@@ -1,0 +1,18 @@
+node_modules/
+dist/
+build/
+.expo/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+*.apk
+*.aab
+android/
+ios/
+coverage/
+
+# Private notes and reference screenshots (kept local only)
+docs/
+examples/
