@@ -1,0 +1,30 @@
+/** Pixel-sampled from the Workiz app (DESIGN_SYSTEM §2). Never hard-code hex values in components. */
+export const colors = {
+  brand: { yellow: '#F9D400', yellowPressed: '#D9B400' },
+  header: { bg: '#3B4B52' },
+  bg: { page: '#F3F6F7', card: '#FFFFFF', muted: '#DEE2E3', segment: '#EEEEEF' },
+  text: {
+    primary: '#3B4B52',
+    secondary: '#566D76',
+    tertiary: '#768287',
+    overline: '#9EA6AA',
+    onDark: '#FFFFFF',
+    link: '#6AA8EE',
+  },
+  accent: { blue: '#6AA8EE', blueTint: '#E5F1FE', green: '#50D58C', red: '#F45E44' },
+  border: { input: '#9EA6AA', divider: '#E2E4E5' },
+  dot: {
+    green: '#3ACF7D',
+    blue: '#6AA8EE',
+    orange: '#FAAB33',
+    purple: '#D574E4',
+    yellow: '#F9D400',
+  },
+  pill: {
+    neutral: { bg: '#DEE2E3', fg: '#3B4B52' },
+    purple: { bg: '#F6E3F9', fg: '#D574E4' },
+    success: { bg: '#DDF7E9', fg: '#1E9E5A' },
+    danger: { bg: '#FDE3DE', fg: '#D2432B' },
+    info: { bg: '#E5F1FE', fg: '#3E86D8' },
+  },
+} as const;

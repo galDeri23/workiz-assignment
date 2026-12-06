@@ -7,3 +7,4 @@ apps/mobile/ios
 package-lock.json
 docs
 examples
+apps/mobile/expo-env.d.ts
