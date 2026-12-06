@@ -1,5 +1,11 @@
-import { QueryClient } from '@tanstack/react-query';
+import { focusManager, QueryClient } from '@tanstack/react-query';
+import { AppState, Platform } from 'react-native';
 import { ApiRequestError } from './api/client';
+
+// Refetch stale data when the app comes back to the foreground.
+if (Platform.OS !== 'web') {
+  AppState.addEventListener('change', (status) => focusManager.setFocused(status === 'active'));
+}
 
 export const queryClient = new QueryClient({
   defaultOptions: {
