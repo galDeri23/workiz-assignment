@@ -45,6 +45,8 @@ Tests for the server use the same local Redis (DB 15, flushed per test), so run 
 
 ## API
 
+Live server: **https://server-production-fff77638.up.railway.app** (Railway, with Redis). Try `GET /health`.
+
 All routes except `/health` and `/auth/login` need `Authorization: Bearer <token>`. Errors always look like `{ "error": { "code", "message", "fields"? } }`.
 
 | Route                     | Notes                                                                                                              |
