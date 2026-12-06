@@ -1,7 +1,8 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // The seed script ships in the image so it can run on Railway: `railway ssh -- node apps/server/dist/scripts/seed.js`
+  entry: ['src/index.ts', 'src/scripts/seed.ts'],
   format: ['esm'],
   target: 'node22',
   platform: 'node',
