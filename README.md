@@ -1,68 +1,136 @@
 # Workiz Payments
 
-A React Native (Expo) app for field technicians to collect card and check payments, backed by a Node.js (Fastify) + Redis server.
+A React Native (Expo) app for field technicians to collect **card** and **check** payments on the job, backed by a Node.js (Fastify) + Redis API.
 
-> 🚧 Work in progress.
+- **Android APK:** _link coming with the first EAS build_
+- **Demo video:** _coming soon_
+- **Live API:** https://server-production-fff77638.up.railway.app (`GET /health`)
+
+## Try it
+
+1. Install the APK on an Android phone and open **Workiz Payments**.
+2. Tap **Use demo account** (`tech@workiz.com` / `Workiz123!`) and log in.
+3. Tap the yellow **+** on any screen: enter the amount and customer, pick **Scan card**, **Type card manually** or **Check**, choose a tip and **Approve payment**. Back on Home the new payment turns green **DONE**.
+
+**No real money moves.** There is no payment processor behind the server: it validates the payment, simulates the outcome and stores the result.
+
+| To see              | Use                                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| An approved card    | `4242 4242 4242 4242`, any future expiry, any CVV                                                                                  |
+| A declined payment  | Any amount ending in `.13` (e.g. `50.13`; tips are whole dollars, so the total still ends in `.13`), or card `4000 0000 0000 0002` |
+| Retries and loading | Every payment takes 0.3–1.5 s and ~10% fail once with a retryable error; the app retries by itself                                 |
+| Card scan           | **Scan card** on the card form, then point at the front of a card                                                                  |
+| Check scan          | Choose **Check** as the payment method and scan the front of a check                                                               |
+
+The server is seeded with three weeks of demo payments, so Home and Reports have data from the start.
+
+## What's in the app
+
+| Requirement                          | How it's met                                                                                                                                                             |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Login, session survives restart      | Token in the Android keystore (`expo-secure-store`), restored behind the splash screen. A 401 signs out with a "session expired" message                                 |
+| Home stats ("surprise us")           | Today's total with a **daily goal ring** (confetti when you pass it), trend vs. yesterday at the same time, 7-day chart, card/check split, success rate, latest payments |
+| Add Payment from any screen          | Yellow floating **+** on every main screen, then a Workiz-style flow: Collect payment → card or check → **Add a tip?** (15/20/25 %, custom, none) → Processing → DONE    |
+| Card: manual or scan                 | Manual form with live validation (Luhn, brand, expiry, CVV length per brand) or the **camera scanner**, which fills number, expiry and name; the CVV is always typed     |
+| Check: scan only                     | The **ML Kit document scanner** captures the check; routing, account and check number are read from the MICR line and shown read-only. Anything missing → rescan         |
+| Real camera, OCR behind an interface | `OcrService` with an on-device ML Kit implementation and a `MockOcrService`; screens only see the interface                                                              |
+| Validation on client and server      | One set of Zod schemas and rules in `packages/shared`, used by the forms and re-run by the server on every request                                                       |
+| No duplicate charges                 | One `Idempotency-Key` per payment attempt, reused by every retry; the server stores the result and replays it                                                            |
+| Never store full card number / CVV   | The server keeps brand + last 4 + expiry only; the app clears card data from memory once a result arrives; scanned images are deleted right after reading                |
+| Reports with filters                 | Day / Week / Month with ‹ › navigation, method and status filters with counts, totals, and a day-grouped list loaded 25 at a time                                        |
+
+## Architecture
+
+```
+┌───────────────────────── Android app (Expo, React Native) ─────────────────────────┐
+│ expo-router screens ── TanStack Query ── apiRequest (timeout, typed errors, 401)   │
+│ react-hook-form + Zod (from packages/shared)                                       │
+│ expo-camera ──▶ OcrService (ML Kit · mock) ──▶ card / MICR parsers                 │
+└──────────────────────────────────────┬─────────────────────────────────────────────┘
+                                       │ HTTPS + JWT, Idempotency-Key
+┌──────────────────────────────────────▼─────────────────────────────────────────────┐
+│ Fastify API (Railway) ── same Zod schemas ── idempotency ── simulated gateway      │
+└──────────────────────────────────────┬─────────────────────────────────────────────┘
+                                       │
+                         Redis: payment:{id} (JSON) + payments:by_time (sorted set)
+                                idem:{user}:{key} (status, HMAC of the body, result)
+```
+
+| Layer   | Stack                                                                                                                                                                                     |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App     | Expo SDK 58 (React Native 0.88, React 19, new architecture), expo-router, TanStack Query, react-hook-form, expo-camera, ML Kit text recognition (`expo-text-extractor`), react-native-svg |
+| Server  | Node 22, Fastify 5, `@fastify/jwt`, `@fastify/rate-limit`, ioredis, Luxon (time zones), Docker on Railway                                                                                 |
+| Shared  | TypeScript + Zod schemas and pure validation (Luhn, card brands, expiry, ABA routing checksum, money parsing)                                                                             |
+| Tooling | npm workspaces, Vitest, ESLint, Prettier, GitHub Actions, EAS Build                                                                                                                       |
+
+### Key decisions
+
+- **Idempotency.** `POST /payments` needs an `Idempotency-Key`. The server claims the key with `SET NX` and stores the finished result for 24 h, so a retry returns the original payment (`Idempotent-Replayed: true`) instead of charging again. A duplicate that arrives while the first is still running gets `409`; the same key with a different body gets `422`. The body fingerprint is an HMAC, because a plain hash of a card number can be brute-forced. The payment, its time index and the idempotency record are written in one `MULTI`.
+- **Retries in the app.** Network errors, timeouts, `5xx` and `409` are retried automatically with backoff (0.5 → 1 → 2 s, or the server's `Retry-After`), always with the same key. "Try again" after a failure reuses it too; editing the payment starts a new attempt.
+- **OCR on the device.** ML Kit runs offline and free, and card or check images never leave the phone. Misreads are caught by checksums: card numbers must pass Luhn and match a brand, routing numbers must pass the ABA checksum. If ML Kit proves unreliable on real MICR lines, a server-side provider can be added behind the same `OcrService` interface.
+- **Time zones.** Stats and reports use the technician's time zone (`?tz=` for stats; reports send exact instants), so "today" and "this week" match the phone, including daylight-saving days.
+- **Reports pagination** uses a keyset cursor (time + id of the last item), which stays correct when new payments arrive between pages. Totals come from the server and cover the whole result, not just the loaded page.
+- **Redis as the store.** Fine at this scale. At larger scale I'd add per-method/status indexes or move payments to a SQL database.
+
+## Running locally
+
+Requirements: Node 22+ (`.nvmrc`), Docker (for Redis). For the app on a phone: an Android device or emulator.
+
+```bash
+npm install
+npm run redis:up                            # Redis on localhost:6379
+cp apps/server/.env.example apps/server/.env
+npm run seed -w @workiz/server -- --reset   # optional: ~3 weeks of demo payments
+npm run dev:server                          # API on http://localhost:3000
+```
+
+The app talks to the live server by default. To use a local one, set `EXPO_PUBLIC_API_URL` (e.g. `http://<your-computer's-IP>:3000`).
+
+- **On Android:** camera and ML Kit are native modules, so Expo Go can't run the app. Build it with `npx expo run:android` (needs Android Studio) or install the APK from EAS.
+- **In a browser (quick preview):** `npm run dev:mobile`, then press `w`. Everything works except native scanning: the web build uses the mock OCR with sample card and check text, and says so on screen.
+- **Mock OCR on a phone:** build with `EXPO_PUBLIC_OCR=mock`. The camera stays real; only the text comes from samples.
+
+Build the APK: `cd apps/mobile && npx eas-cli build --platform android --profile preview`.
+
+## Tests
+
+```bash
+npm run redis:up   # the server tests use local Redis (DB 15, flushed per test)
+npm test
+```
+
+- **`packages/shared`**: 131 unit tests for every validation rule (Luhn, brands, expiry edges, ABA checksum, amounts, names).
+- **`apps/server`**: 30 API tests with real Redis: auth, validation, idempotent replay, concurrent duplicates, key reuse with a different body, simulated failures, declines, reports pagination, stats in different time zones.
+- **`apps/mobile`**: 98 tests for the app's logic: retry/backoff, input formatting, the card and MICR parsers, report ranges, stats formatting.
+
+CI (GitHub Actions) runs lint, format check, typecheck, all tests against a Redis service, and the server build on every push.
+
+## API
+
+All routes except `/health` and `/auth/login` need `Authorization: Bearer <token>`. Errors always look like `{ "error": { "code", "message", "fields"? } }`, with `fields` keyed by path (e.g. `card.number`) so the app can show them under the right input.
+
+| Route                     | Notes                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST /auth/login`        | `{ email, password }` → `{ token, expiresAt }` (7 days). Rate limited to 10/min                          |
+| `POST /payments`          | Card or check payment. Requires `Idempotency-Key`; a retry with the same key returns the original result |
+| `GET /payments`           | Reports: `from`, `to` (ISO), `method`, `status`, `limit`, `cursor` → `{ items, nextCursor, summary }`    |
+| `GET /payments/:id`       | One payment                                                                                              |
+| `GET /stats?tz=Area/City` | Home dashboard numbers in the technician's time zone                                                     |
+| `GET /health`             | Liveness + Redis check                                                                                   |
+
+Server settings (`apps/server/.env.example`): `JWT_SECRET`, `DEMO_EMAIL` / `DEMO_PASSWORD`, `SIMULATE_FAILURES` (latency and ~10% retryable `503`s, on by default), `DAILY_GOAL_CENTS`, `REDIS_URL`.
 
 ## Repository layout
 
 ```
-apps/mobile      Expo React Native app (TypeScript, expo-router)
-apps/server      Fastify API (TypeScript) + Redis
-packages/shared  Zod schemas & validation rules shared by app and server
+apps/mobile      Expo app: src/app (screens, expo-router), src/ui (components), src/lib (API, OCR, logic + tests)
+apps/server      Fastify API: routes, services (idempotency, gateway, repository), seed script, API tests
+packages/shared  Zod schemas and validation shared by app and server (consumed as TypeScript source)
 ```
 
-`packages/shared` is consumed as TypeScript source by both apps (no build step); the server bundles it into its production build with `tsup`.
+## Known limitations
 
-## Requirements
-
-- Node 22+ (see `.nvmrc`)
-- Docker (for local Redis)
-- Android device or emulator with a development build (OCR uses a native module, so Expo Go is not enough)
-
-## Getting started
-
-```bash
-npm install
-npm run redis:up                         # Redis on localhost:6379
-cp apps/server/.env.example apps/server/.env
-npm run seed -w @workiz/server -- --reset  # optional: ~3 weeks of demo payments
-npm run dev:server                       # API on http://localhost:3000
-npm run dev:mobile                       # Expo dev server
-```
-
-Tests for the server use the same local Redis (DB 15, flushed per test), so run `npm run redis:up` first.
-
-## Scripts
-
-| Command             | What it does                        |
-| ------------------- | ----------------------------------- |
-| `npm run typecheck` | TypeScript check in every workspace |
-| `npm test`          | Unit and API tests (Vitest)         |
-| `npm run lint`      | ESLint                              |
-| `npm run format`    | Prettier                            |
-| `npm run build`     | Production build of the server      |
-
-## API
-
-Live server: **https://server-production-fff77638.up.railway.app** (Railway, with Redis). Try `GET /health`.
-
-All routes except `/health` and `/auth/login` need `Authorization: Bearer <token>`. Errors always look like `{ "error": { "code", "message", "fields"? } }`.
-
-| Route                     | Notes                                                                                                              |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `POST /auth/login`        | `{ email, password }` → `{ token, expiresAt }` (7 days). Rate limited                                              |
-| `POST /payments`          | Card or check payment. Requires an `Idempotency-Key` header; a retry with the same key returns the original result |
-| `GET /payments`           | Reports: `from`, `to` (ISO), `method`, `status`, `limit`, `cursor` → `{ items, nextCursor, summary }`              |
-| `GET /payments/:id`       | One payment                                                                                                        |
-| `GET /stats?tz=Area/City` | Home dashboard numbers in the technician's time zone                                                               |
-| `GET /health`             | Liveness + Redis check                                                                                             |
-
-### Demo data
-
-**No real charges.** There is no payment processor behind this server: it validates, simulates the outcome, and stores the result. Full card numbers and CVVs are never stored.
-
-- Login: `tech@demo.com` / `Payments123!` (configurable via `DEMO_EMAIL` / `DEMO_PASSWORD`)
-- Approved card: `4242 4242 4242 4242`, any future expiry, any CVV
-- Declined: any amount ending in `.13`, or card `4000 0000 0000 0002`
-- With `SIMULATE_FAILURES=true` (default), payments take 0.3–1.5 s and ~10% fail with a retryable `503`
+- One demo technician; no user management.
+- The payment gateway is simulated: there is no processor, refunds or settlement.
+- Check scanning depends on how well ML Kit reads the MICR font on a given check. Every field is validated, so a bad read means a rescan, never a wrong payment.
+- Android only. The code is cross-platform, but iOS was not built or tested.
