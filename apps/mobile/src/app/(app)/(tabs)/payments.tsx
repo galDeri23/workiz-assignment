@@ -1,6 +1,13 @@
 import type { PaymentMethod, PaymentStatus } from '@workiz/shared';
 import { useFocusEffect } from 'expo-router';
-import { ChevronLeft, ChevronRight, Menu, ReceiptText, WifiOff } from 'lucide-react-native';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Menu,
+  ReceiptText,
+  WifiOff,
+} from 'lucide-react-native';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,10 +20,20 @@ import {
 import { usePaymentsReport, useStatusCounts } from '@/lib/api/queries';
 import { useDrawer } from '@/lib/drawer';
 import { formatCents } from '@/lib/format';
-import { groupByDay, PERIOD_LABELS, PERIODS, reportRange, type Period } from '@/lib/report-range';
+import {
+  customRange,
+  groupByDay,
+  isStepPeriod,
+  lastSevenDays,
+  PERIOD_LABELS,
+  PERIODS,
+  reportRange,
+  type Period,
+} from '@/lib/report-range';
 import { colors, sizes, spacing } from '@/theme';
 import {
   AppHeader,
+  BottomSheet,
   Button,
   Card,
   EmptyState,
@@ -24,9 +41,11 @@ import {
   headerIcon,
   LoadingState,
   PaymentCard,
+  RangeCalendar,
   Screen,
   SegmentedControl,
   Text,
+  type DaySelection,
 } from '@/ui';
 
 type MethodFilter = 'all' | PaymentMethod;
@@ -38,20 +57,41 @@ const METHOD_CHIPS: { value: MethodFilter; label: string }[] = [
   { value: 'check', label: 'Check' },
 ];
 
-/** Reports: pick a period, filter by method and status, scroll through the payments. */
+/**
+ * Reports: pick a period (a calendar day / week / month, any date range, or all time),
+ * filter by method and status, scroll through the payments.
+ */
 export default function ReportsScreen() {
   const { openDrawer } = useDrawer();
   const [period, setPeriod] = useState<Period>('week');
   const [offset, setOffset] = useState(0);
   const [method, setMethod] = useState<MethodFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [custom, setCustom] = useState(() => {
+    const r = lastSevenDays();
+    return { start: r.from, end: r.to };
+  });
+  const [picking, setPicking] = useState<DaySelection | null>(null);
 
   // Same day → same ISO strings, so the query key stays stable between renders.
-  const range = reportRange(period, offset);
+  const range =
+    period === 'all'
+      ? null
+      : period === 'range'
+        ? customRange(custom.start, custom.end)
+        : reportRange(period, offset);
   const base = {
-    from: range.from.toISOString(),
-    to: range.to.toISOString(),
+    from: range?.from.toISOString(),
+    to: range?.to.toISOString(),
     method: method === 'all' ? undefined : method,
+  };
+  const rangeLabel = range?.label ?? 'All time';
+
+  const openPicker = () => setPicking({ start: custom.start, end: custom.end });
+  const applyPicker = () => {
+    if (!picking?.start) return;
+    setCustom({ start: picking.start, end: picking.end ?? picking.start });
+    setPicking(null);
   };
   const report = usePaymentsReport({ ...base, status: status === 'all' ? undefined : status });
   const counts = useStatusCounts(base);
@@ -95,32 +135,53 @@ export default function ReportsScreen() {
         onChange={(p) => {
           setPeriod(p);
           setOffset(0);
+          if (p === 'range') openPicker();
         }}
       />
-      <View style={styles.rangeNav}>
-        <ArrowButton
-          label={`Previous ${period}`}
-          testID="range-prev"
-          onPress={() => setOffset((o) => o - 1)}
+      {isStepPeriod(period) ? (
+        <View style={styles.rangeNav}>
+          <ArrowButton
+            label={`Previous ${period}`}
+            testID="range-prev"
+            onPress={() => setOffset((o) => o - 1)}
+          >
+            <ChevronLeft size={sizes.icon} color={colors.text.primary} strokeWidth={2} />
+          </ArrowButton>
+          <Text variant="title" testID="range-label" accessibilityLiveRegion="polite">
+            {rangeLabel}
+          </Text>
+          <ArrowButton
+            label={`Next ${period}`}
+            testID="range-next"
+            disabled={offset === 0}
+            onPress={() => setOffset((o) => Math.min(0, o + 1))}
+          >
+            <ChevronRight
+              size={sizes.icon}
+              color={offset === 0 ? colors.text.overline : colors.text.primary}
+              strokeWidth={2}
+            />
+          </ArrowButton>
+        </View>
+      ) : period === 'range' ? (
+        <Pressable
+          testID="range-edit"
+          onPress={openPicker}
+          accessibilityRole="button"
+          accessibilityLabel={`Dates: ${rangeLabel}. Change dates`}
+          style={({ pressed }) => [styles.rangeButton, pressed && styles.arrowPressed]}
         >
-          <ChevronLeft size={sizes.icon} color={colors.text.primary} strokeWidth={2} />
-        </ArrowButton>
-        <Text variant="title" testID="range-label" accessibilityLiveRegion="polite">
-          {range.label}
+          <CalendarDays size={sizes.icon} color={colors.accent.blue} strokeWidth={2} />
+          <Text variant="title" testID="range-label" style={styles.flex}>
+            {rangeLabel}
+          </Text>
+          <Text color={colors.text.link}>Change</Text>
+        </Pressable>
+      ) : (
+        <Text variant="title" testID="range-label" style={styles.center}>
+          {rangeLabel}
         </Text>
-        <ArrowButton
-          label={`Next ${period}`}
-          testID="range-next"
-          disabled={offset === 0}
-          onPress={() => setOffset((o) => Math.min(0, o + 1))}
-        >
-          <ChevronRight
-            size={sizes.icon}
-            color={offset === 0 ? colors.text.overline : colors.text.primary}
-            strokeWidth={2}
-          />
-        </ArrowButton>
-      </View>
+      )}
 
       <View style={styles.chips}>
         {METHOD_CHIPS.map((c) => (
@@ -247,6 +308,25 @@ export default function ReportsScreen() {
           />
         }
       />
+      <BottomSheet open={picking !== null} onClose={() => setPicking(null)} title="Pick dates">
+        {picking ? (
+          <View style={styles.picker}>
+            <RangeCalendar value={picking} onChange={setPicking} max={new Date()} />
+            <Text color={colors.text.secondary} style={styles.center} testID="picker-summary">
+              {picking.start
+                ? customRange(picking.start, picking.end ?? picking.start).label +
+                  (picking.end ? '' : ' · tap the last day')
+                : 'Tap the first day'}
+            </Text>
+            <Button
+              title="Show payments"
+              onPress={applyPicker}
+              disabled={!picking.start}
+              testID="picker-apply"
+            />
+          </View>
+        ) : null}
+      </BottomSheet>
     </Screen>
   );
 }
@@ -311,6 +391,17 @@ const styles = StyleSheet.create({
   content: { padding: spacing.screen, paddingBottom: 120, flexGrow: 1 },
   header: { gap: spacing.lg, marginBottom: spacing.sm },
   rangeNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  rangeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 48,
+    paddingHorizontal: spacing.lg,
+    borderRadius: 24,
+    backgroundColor: colors.bg.card,
+  },
+  flex: { flex: 1 },
+  picker: { gap: spacing.lg, paddingHorizontal: spacing.screen },
   arrow: {
     width: 40,
     height: 40,

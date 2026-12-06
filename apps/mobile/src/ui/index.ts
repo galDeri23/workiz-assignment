@@ -12,6 +12,7 @@ export * from './PaymentCard';
 export * from './PaymentTile';
 export * from './Pill';
 export * from './ProcessingArt';
+export * from './RangeCalendar';
 export * from './Screen';
 export * from './SegmentedControl';
 export * from './StatRow';

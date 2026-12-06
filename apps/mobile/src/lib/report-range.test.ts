@@ -1,6 +1,13 @@
 import type { Payment } from '@workiz/shared';
 import { describe, expect, it } from 'vitest';
-import { groupByDay, reportRange } from './report-range';
+import {
+  customRange,
+  groupByDay,
+  lastSevenDays,
+  monthGrid,
+  pickDay,
+  reportRange,
+} from './report-range';
 
 // Sunday Dec 6 2026, 14:30 local time.
 const now = new Date(2026, 11, 6, 14, 30);
@@ -91,5 +98,59 @@ describe('groupByDay', () => {
 
   it('returns nothing for no payments', () => {
     expect(groupByDay([], now)).toEqual([]);
+  });
+});
+
+describe('customRange', () => {
+  const now = new Date(2026, 11, 6, 15, 0);
+
+  it('covers whole days, in either order', () => {
+    const r = customRange(new Date(2026, 11, 3, 18), new Date(2026, 10, 28, 9), now);
+    expect(r.from).toEqual(new Date(2026, 10, 28));
+    expect(r.to).toEqual(new Date(new Date(2026, 11, 4).getTime() - 1));
+    expect(r.label).toBe('Nov 28 – Dec 3');
+  });
+
+  it('a single day is labelled once', () => {
+    expect(customRange(new Date(2026, 11, 1), new Date(2026, 11, 1), now).label).toBe('Dec 1');
+  });
+
+  it('adds the year outside the current one', () => {
+    expect(customRange(new Date(2025, 11, 30), new Date(2026, 0, 2), now).label).toBe(
+      'Dec 30, 2025 – Jan 2',
+    );
+  });
+
+  it('last 7 days includes today', () => {
+    const r = lastSevenDays(now);
+    expect(r.from).toEqual(new Date(2026, 10, 30));
+    expect(r.label).toBe('Nov 30 – Dec 6');
+  });
+});
+
+describe('monthGrid', () => {
+  it('starts on Sunday and pads both ends', () => {
+    // December 2026 starts on a Tuesday and has 31 days.
+    const rows = monthGrid(2026, 11);
+    expect(rows[0]!.slice(0, 2)).toEqual([null, null]);
+    expect(rows[0]![2]).toEqual(new Date(2026, 11, 1));
+    expect(rows.every((r) => r.length === 7)).toBe(true);
+    expect(rows.flat().filter(Boolean)).toHaveLength(31);
+  });
+});
+
+describe('pickDay', () => {
+  const d = (n: number) => new Date(2026, 11, n);
+
+  it('first tap starts, second ends, third starts over', () => {
+    let sel = pickDay({ start: null, end: null }, d(3));
+    expect(sel).toEqual({ start: d(3), end: null });
+    sel = pickDay(sel, d(5));
+    expect(sel).toEqual({ start: d(3), end: d(5) });
+    expect(pickDay(sel, d(1))).toEqual({ start: d(1), end: null });
+  });
+
+  it('an earlier second tap becomes the start', () => {
+    expect(pickDay({ start: d(5), end: null }, d(2))).toEqual({ start: d(2), end: d(5) });
   });
 });

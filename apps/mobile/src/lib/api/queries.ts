@@ -33,9 +33,9 @@ export function useStats() {
 }
 
 export interface ReportFilters {
-  /** ISO instants; the app computes the range in the device's time zone. */
-  from: string;
-  to: string;
+  /** ISO instants; the app computes the range in the device's time zone. Absent = all time. */
+  from?: string;
+  to?: string;
   method?: PaymentMethod;
   status?: PaymentStatus;
 }

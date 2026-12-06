@@ -26,18 +26,37 @@ The server is seeded with three weeks of demo payments, so Home and Reports have
 
 ## What's in the app
 
-| Requirement                          | How it's met                                                                                                                                                             |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Login, session survives restart      | Token in the Android keystore (`expo-secure-store`), restored behind the splash screen. A 401 signs out with a "session expired" message                                 |
-| Home stats ("surprise us")           | Today's total with a **daily goal ring** (confetti when you pass it), trend vs. yesterday at the same time, 7-day chart, card/check split, success rate, latest payments |
-| Add Payment from any screen          | Yellow floating **+** on every main screen, then a Workiz-style flow: Collect payment → card or check → **Add a tip?** (15/20/25 %, custom, none) → Processing → DONE    |
-| Card: manual or scan                 | Manual form with live validation (Luhn, brand, expiry, CVV length per brand) or the **camera scanner**, which fills number, expiry and name; the CVV is always typed     |
-| Check: scan only                     | The **ML Kit document scanner** captures the check; routing, account and check number are read from the MICR line and shown read-only. Anything missing → rescan         |
-| Real camera, OCR behind an interface | `OcrService` with an on-device ML Kit implementation and a `MockOcrService`; screens only see the interface                                                              |
-| Validation on client and server      | One set of Zod schemas and rules in `packages/shared`, used by the forms and re-run by the server on every request                                                       |
-| No duplicate charges                 | One `Idempotency-Key` per payment attempt, reused by every retry; the server stores the result and replays it                                                            |
-| Never store full card number / CVV   | The server keeps brand + last 4 + expiry only; the app clears card data from memory once a result arrives; scanned images are deleted right after reading                |
-| Reports with filters                 | Day / Week / Month with ‹ › navigation, method and status filters with counts, totals, and a day-grouped list loaded 25 at a time                                        |
+| Requirement                          | How it's met                                                                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Login, session survives restart      | Token in the Android keystore (`expo-secure-store`), restored behind the splash screen. A 401 signs out with a "session expired" message                                                    |
+| Home stats ("surprise us")           | Today's total with a **daily goal ring** (confetti when you pass it), trend vs. yesterday at the same time, 7-day chart, card/check split, success rate, latest payments                    |
+| Add Payment from any screen          | Yellow floating **+** on every main screen, then a Workiz-style flow: Collect payment → card or check → **Add a tip?** (15/20/25 %, custom, none) → Processing → DONE                       |
+| Card: manual or scan                 | Manual form with live validation (Luhn, brand, expiry, CVV length per brand) or the **camera scanner**, which fills number, expiry and name; the CVV is always typed                        |
+| Check: scan only                     | The **ML Kit document scanner** captures the check; routing, account and check number are read from the MICR line and shown read-only. Anything missing → rescan                            |
+| Real camera, OCR behind an interface | `OcrService` with an on-device ML Kit implementation and a `MockOcrService`; screens only see the interface                                                                                 |
+| Validation on client and server      | One set of Zod schemas and rules in `packages/shared`, used by the forms and re-run by the server on every request                                                                          |
+| No duplicate charges                 | One `Idempotency-Key` per payment attempt, reused by every retry; the server stores the result and replays it                                                                               |
+| Never store full card number / CVV   | The server keeps brand + last 4 + expiry only; the app clears card data from memory once a result arrives; scanned images are deleted right after reading                                   |
+| Reports with filters                 | Day / Week / Month with ‹ › to go back, any **date range** picked on a calendar, or **all time**; method and status filters with counts, totals, and a day-grouped list loaded 25 at a time |
+
+## Validation rules
+
+The brief leaves the rules to us, so these come from the card networks' and banks' own formats. They live once in `packages/shared`: the app checks each field as you type, and the server runs the same checks again on every request.
+
+| Field          | Rule                                                                                                                                                                                                                                                                                            |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Amount         | More than $0, at most 2 decimals, up to $100,000 per payment                                                                                                                                                                                                                                    |
+| Tip            | Whole dollars (15 / 20 / 25 % rounded down, or a custom amount up to the amount itself); the total must still fit the amount rule                                                                                                                                                               |
+| Customer name  | 2–60 characters after trimming: letters in any language, spaces, `'`, `-`, `.`                                                                                                                                                                                                                  |
+| Card number    | Digits only (spaces and dashes are ignored). Brand from the first digits: Visa `4`, Mastercard `51–55` or `2221–2720`, Amex `34`/`37`, Discover `6011`, `644–649`, `65`. Length must fit the brand (Visa 13/16/19, Mastercard 16, Amex 15, Discover 16–19), and the **Luhn checksum** must pass |
+| Expiry         | `MM/YY`, month 01–12, not earlier than the current month, at most 20 years ahead                                                                                                                                                                                                                |
+| CVV            | 3 digits, or 4 for Amex. The server checks it and never stores it                                                                                                                                                                                                                               |
+| Name on card   | 2–26 Latin letters, spaces, `'`, `-`, `.` (26 is the embossing limit)                                                                                                                                                                                                                           |
+| Routing number | Exactly 9 digits; the first two must be a Federal Reserve prefix (`00–12`, `21–32`, `61–72`, `80`) and the **ABA checksum** must pass: `3(d1+d4+d7) + 7(d2+d5+d8) + (d3+d6+d9)` divisible by 10                                                                                                 |
+| Account number | 4–17 digits                                                                                                                                                                                                                                                                                     |
+| Check number   | 1–10 digits, not all zeros                                                                                                                                                                                                                                                                      |
+
+Scanning goes through the same rules: a misread card or MICR line fails a checksum and asks for a rescan instead of filling in a wrong number.
 
 ## Architecture
 
@@ -101,7 +120,7 @@ npm test
 
 - **`packages/shared`**: 131 unit tests for every validation rule (Luhn, brands, expiry edges, ABA checksum, amounts, names).
 - **`apps/server`**: 30 API tests with real Redis: auth, validation, idempotent replay, concurrent duplicates, key reuse with a different body, simulated failures, declines, reports pagination, stats in different time zones.
-- **`apps/mobile`**: 98 tests for the app's logic: retry/backoff, input formatting, the card and MICR parsers, report ranges, stats formatting.
+- **`apps/mobile`**: 113 tests for the app's logic: retry/backoff, input formatting, the card and MICR parsers, report ranges and the date-range calendar, tips, stats formatting.
 
 CI (GitHub Actions) runs lint, format check, typecheck, all tests against a Redis service, and the server build on every push.
 
