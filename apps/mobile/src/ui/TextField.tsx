@@ -83,9 +83,9 @@ export function TextField({
               />
             )}
           </Pressable>
-        ) : (
-          trailing
-        )}
+        ) : trailing ? (
+          <View style={styles.trailing}>{trailing}</View>
+        ) : null}
       </View>
       {error ? (
         <Text variant="caption" color={colors.accent.red} accessibilityLiveRegion="polite">
@@ -98,6 +98,7 @@ export function TextField({
 
 const styles = StyleSheet.create({
   wrap: { gap: spacing.xs },
+  trailing: { justifyContent: 'center' },
   box: {
     height: sizes.control,
     borderRadius: radius.input,
@@ -109,6 +110,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    // Lets the input shrink in half-width fields instead of pushing trailing icons out.
+    minWidth: 0,
     height: '100%',
     fontFamily: fonts.regular,
     fontSize: 15,
