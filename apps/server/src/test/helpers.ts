@@ -21,7 +21,7 @@ export const testConfig = loadConfig({
   NODE_ENV: 'test',
   LOG_LEVEL: 'silent',
   SIMULATE_FAILURES: 'false',
-  DEMO_EMAIL: 'tech@demo.com',
+  DEMO_EMAIL: 'tech@workiz.com',
   DEMO_PASSWORD: 'secret-pass',
   JWT_SECRET: 'test-secret-at-least-16',
 });
@@ -36,7 +36,7 @@ export async function login(app: TestApp): Promise<string> {
   const res = await app.inject({
     method: 'POST',
     url: '/auth/login',
-    payload: { email: 'tech@demo.com', password: 'secret-pass' },
+    payload: { email: 'tech@workiz.com', password: 'secret-pass' },
   });
   return (res.json() as { token: string }).token;
 }

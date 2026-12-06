@@ -15,8 +15,8 @@ const EnvSchema = z
     REDIS_URL: z.string().default('redis://localhost:6379'),
     JWT_SECRET: z.string().min(16).default(DEV_JWT_SECRET),
     /** The single technician account (no user database: DECISIONS B3). */
-    DEMO_EMAIL: z.email().default('tech@demo.com'),
-    DEMO_PASSWORD: z.string().min(1).default('Payments123!'),
+    DEMO_EMAIL: z.email().default('tech@workiz.com'),
+    DEMO_PASSWORD: z.string().min(1).default('Workiz123!'),
     /** Random latency and transient 503s on payment creation (DECISIONS B6). */
     SIMULATE_FAILURES: Bool.default(true),
     DAILY_GOAL_CENTS: z.coerce.number().int().positive().default(1500_00),

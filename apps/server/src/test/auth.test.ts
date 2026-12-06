@@ -7,7 +7,7 @@ describe('POST /auth/login', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/login',
-      payload: { email: ' TECH@demo.com ', password: 'secret-pass' },
+      payload: { email: ' TECH@Workiz.com ', password: 'secret-pass' },
     });
     expect(res.statusCode).toBe(200);
     const { token, expiresAt } = res.json();
@@ -22,7 +22,7 @@ describe('POST /auth/login', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/auth/login',
-      payload: { email: 'tech@demo.com', password: 'nope' },
+      payload: { email: 'tech@workiz.com', password: 'nope' },
     });
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe('invalid_credentials');
@@ -44,7 +44,7 @@ describe('POST /auth/login', () => {
       app.inject({
         method: 'POST',
         url: '/auth/login',
-        payload: { email: 'tech@demo.com', password: 'nope' },
+        payload: { email: 'tech@workiz.com', password: 'nope' },
       });
     for (let i = 0; i < 10; i++) await attempt();
     const res = await attempt();

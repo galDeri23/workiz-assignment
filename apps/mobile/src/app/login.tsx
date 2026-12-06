@@ -21,7 +21,7 @@ import { Button, Text, TextField } from '@/ui';
 type FormInput = z.input<typeof LoginRequestSchema>;
 type FormOutput = z.output<typeof LoginRequestSchema>;
 
-const DEMO = { email: 'tech@demo.com', password: 'Payments123!' };
+const DEMO = { email: 'tech@workiz.com', password: 'Workiz123!' };
 
 export default function LoginScreen() {
   const insets = useSafeAreaInsets();
