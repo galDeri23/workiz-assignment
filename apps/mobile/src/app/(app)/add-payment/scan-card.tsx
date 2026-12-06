@@ -1,5 +1,4 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { router, useIsFocused } from 'expo-router';
 import { Camera, Check, Flashlight, FlashlightOff, X } from 'lucide-react-native';
@@ -20,6 +19,7 @@ import {
   parseCardText,
   type ScannedCard,
 } from '@/lib/ocr/card-parser';
+import { deleteImage } from '@/lib/ocr/files';
 import { cardOcrService, type OcrService } from '@/lib/ocr/ocr-service';
 import { usePaymentDraft } from '@/lib/payment-draft';
 import { colors, radius, sizes, spacing } from '@/theme';
@@ -199,16 +199,7 @@ async function readFrame(camera: CameraView | null, ocr: OcrService): Promise<st
   try {
     return await ocr.recognizeText(photo.uri);
   } finally {
-    deletePhoto(photo.uri);
-  }
-}
-
-function deletePhoto(uri: string) {
-  if (!uri.startsWith('file:')) return; // web preview returns a data URL
-  try {
-    new File(uri).delete();
-  } catch {
-    // Already gone; the OS also clears the cache folder.
+    deleteImage(photo.uri);
   }
 }
 

@@ -19,6 +19,15 @@ export const mlKitOcrService: OcrService = {
 /** Sample text for each document, as ML Kit would return it. */
 export const MOCK_TEXT = {
   card: ['DEMO BANK', '4242 4242 4242 4242', 'VALID THRU 08/30', 'JANE DOE', 'VISA'],
+  // MICR symbols come back from OCR as punctuation, like here.
+  check: [
+    'JANE DOE\n123 MAIN ST\nSPRINGFIELD, IL 62701',
+    '1052',
+    'PAY TO THE\nORDER OF',
+    'DOLLARS',
+    'DEMO BANK',
+    '|:021000021|: 1234567890" 1052',
+  ],
 } as const;
 
 /**
@@ -34,6 +43,11 @@ export function createMockOcrService(lines: readonly string[], delayMs = 700): O
 
 export function isMockOcr(): boolean {
   return process.env.EXPO_PUBLIC_OCR === 'mock' || !isSupported;
+}
+
+/** The OCR provider for check scanning. */
+export function checkOcrService(): OcrService {
+  return isMockOcr() ? createMockOcrService(MOCK_TEXT.check, 900) : mlKitOcrService;
 }
 
 /** The OCR provider for card scanning. */
