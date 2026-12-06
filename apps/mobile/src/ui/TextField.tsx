@@ -13,6 +13,8 @@ import { Text } from './Text';
 
 interface Props extends TextInputProps {
   label: string;
+  /** Keeps the label for screen readers only; the placeholder carries it on screen. */
+  hideLabel?: boolean;
   error?: string;
   trailing?: ReactNode;
   /** Adds a show/hide toggle. */
@@ -23,6 +25,7 @@ interface Props extends TextInputProps {
 /** Outlined 56-high field with the label above and the error below (DESIGN_SYSTEM §5). */
 export function TextField({
   label,
+  hideLabel,
   error,
   trailing,
   password,
@@ -42,9 +45,11 @@ export function TextField({
 
   return (
     <View style={styles.wrap}>
-      <Text variant="caption" color={colors.text.secondary}>
-        {label}
-      </Text>
+      {hideLabel ? null : (
+        <Text variant="caption" color={colors.text.secondary}>
+          {label}
+        </Text>
+      )}
       <View style={[styles.box, { borderColor, borderWidth: focused || error ? 1.5 : 1 }]}>
         <TextInput
           ref={ref}

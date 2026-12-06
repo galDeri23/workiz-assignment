@@ -6,6 +6,7 @@ export const fonts = {
   medium: 'Poppins_500Medium',
   semibold: 'Poppins_600SemiBold',
   bold: 'Poppins_700Bold',
+  extrabold: 'Poppins_800ExtraBold',
 } as const;
 
 /** DESIGN_SYSTEM §3 */

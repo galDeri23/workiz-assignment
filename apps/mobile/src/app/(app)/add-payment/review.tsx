@@ -8,9 +8,8 @@ import {
 import { router, usePreventRemove, useNavigation } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import logo from '../../../../assets/images/splash-logo.png';
 import { ApiRequestError } from '@/lib/api/client';
 import { useCreatePayment } from '@/lib/api/payments';
 import { celebratePayment } from '@/lib/celebration';
@@ -24,6 +23,7 @@ import {
 } from '@/lib/tips';
 import { colors, fonts, radius, spacing } from '@/theme';
 import { Button, lightHeaderIcon, ProcessingArt, Screen, Text, TextField } from '@/ui';
+import { WorkizLogo } from '@/ui/WorkizLogo';
 
 const DEFAULT_TIP: TipChoice = { kind: 'percent', percent: 15 };
 
@@ -233,7 +233,7 @@ export default function ApproveScreen() {
 function Header({ title }: { title: string }) {
   return (
     <View style={styles.header}>
-      <Image source={logo} style={styles.logo} resizeMode="contain" accessibilityLabel="Workiz" />
+      <WorkizLogo width={112} />
       <Text style={styles.title}>{title}</Text>
     </View>
   );
@@ -318,7 +318,6 @@ const styles = StyleSheet.create({
   topBar: { paddingHorizontal: spacing.screen },
   body: { paddingHorizontal: spacing.screen, paddingBottom: spacing.xl, gap: spacing.md },
   header: { alignItems: 'center', gap: spacing.xl },
-  logo: { width: 112, height: 112 / (579 / 192) },
   title: { fontFamily: fonts.regular, fontSize: 20, color: colors.text.primary },
   amount: { alignItems: 'center', gap: spacing.sm, marginTop: spacing.lg },
   total: { fontFamily: fonts.bold, fontSize: 56, lineHeight: 68, color: colors.text.primary },

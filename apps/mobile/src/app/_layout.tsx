@@ -3,6 +3,7 @@ import {
   Poppins_500Medium,
   Poppins_600SemiBold,
   Poppins_700Bold,
+  Poppins_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/poppins';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -33,7 +34,7 @@ function RootNavigator({ ready, signedIn }: { ready: boolean; signedIn: boolean 
         <Stack.Screen name="(app)" />
       </Stack.Protected>
       <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="login" />
+        <Stack.Screen name="(auth)" />
       </Stack.Protected>
     </Stack>
   ) : null;
@@ -47,6 +48,7 @@ function LaunchGate() {
     Poppins_500Medium,
     Poppins_600SemiBold,
     Poppins_700Bold,
+    Poppins_800ExtraBold,
   });
   const [launched, setLaunched] = useState(false);
   const ready = fontsLoaded && state.status !== 'restoring';
