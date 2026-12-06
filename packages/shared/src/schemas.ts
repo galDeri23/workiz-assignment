@@ -127,8 +127,13 @@ export type CreatePaymentRequestInput = z.input<typeof CreatePaymentRequestSchem
 export type CreatePaymentRequest = z.output<typeof CreatePaymentRequestSchema>;
 
 export const LoginRequestSchema = z.object({
-  username: z.string().trim().min(1, { error: 'Enter your username' }),
-  password: z.string().min(1, { error: 'Enter your password' }),
+  email: z
+    .string({ error: 'Enter your email' })
+    .trim()
+    .toLowerCase()
+    .min(1, { error: 'Enter your email' })
+    .pipe(z.email({ error: 'Enter a valid email' })),
+  password: z.string({ error: 'Enter your password' }).min(1, { error: 'Enter your password' }),
 });
 export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 
@@ -167,6 +172,66 @@ export const PaymentSchema = z.object({
     .optional(),
 });
 export type Payment = z.infer<typeof PaymentSchema>;
+
+// ---------- API: reports ----------
+
+export const PAYMENT_LIST_MAX_LIMIT = 100;
+
+/** GET /payments query. `from`/`to` are instants; the app computes them in the user's time zone. */
+export const ListPaymentsQuerySchema = z
+  .object({
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+    method: z.enum(PAYMENT_METHODS).optional(),
+    status: z.enum(PAYMENT_STATUSES).optional(),
+    limit: z.coerce.number().int().min(1).max(PAYMENT_LIST_MAX_LIMIT).default(50),
+    /** Opaque cursor from the previous page's `nextCursor`. */
+    cursor: z.string().optional(),
+  })
+  .refine((q) => !q.from || !q.to || Date.parse(q.from) <= Date.parse(q.to), {
+    error: '`from` must be before `to`',
+    path: ['from'],
+  });
+export type ListPaymentsQuery = z.input<typeof ListPaymentsQuerySchema>;
+
+export const ListPaymentsResponseSchema = z.object({
+  items: z.array(PaymentSchema),
+  nextCursor: z.string().nullable(),
+  /** Totals over every payment matching the filters, not just this page. */
+  summary: z.object({
+    count: z.number().int(),
+    succeededCount: z.number().int(),
+    failedCount: z.number().int(),
+    collectedCents: z.number().int(),
+  }),
+});
+export type ListPaymentsResponse = z.infer<typeof ListPaymentsResponseSchema>;
+
+// ---------- API: home stats ----------
+
+const PeriodSchema = z.object({
+  collectedCents: z.number().int(),
+  count: z.number().int(),
+  /** Same-length period just before, for the trend arrow. */
+  previousCollectedCents: z.number().int(),
+});
+
+export const StatsResponseSchema = z.object({
+  timeZone: z.string(),
+  /** Today so far, compared with yesterday up to the same time. */
+  today: PeriodSchema,
+  /** Last 7 days including today, compared with the 7 days before. */
+  last7Days: PeriodSchema,
+  /** Oldest first, ending today. Dates are YYYY-MM-DD in `timeZone`. */
+  daily: z.array(z.object({ date: z.string(), collectedCents: z.number().int() })),
+  dailyGoalCents: z.number().int(),
+  /** Collected amounts over the last 7 days. */
+  methodSplit: z.object({ cardCents: z.number().int(), checkCents: z.number().int() }),
+  /** Succeeded ÷ all attempts over the last 7 days; null when there were none. */
+  successRate: z.number().min(0).max(1).nullable(),
+  recent: z.array(PaymentSchema),
+});
+export type StatsResponse = z.infer<typeof StatsResponseSchema>;
 
 /** Error body for every non-2xx response. */
 export const ApiErrorSchema = z.object({

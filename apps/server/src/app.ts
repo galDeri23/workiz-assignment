@@ -1,14 +1,57 @@
+import fastifyJwt from '@fastify/jwt';
+import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
+import { resolveDeps, type AppDeps } from './deps';
+import { HttpError, registerErrorHandling } from './errors';
+import { authRoutes } from './routes/auth';
+import { healthRoutes } from './routes/health';
+import { paymentRoutes } from './routes/payments';
+import { statsRoutes } from './routes/stats';
 
-export function buildApp() {
+declare module '@fastify/jwt' {
+  interface FastifyJWT {
+    payload: { sub: string };
+    user: { sub: string };
+  }
+}
+
+export async function buildApp(input: AppDeps) {
+  const deps = resolveDeps(input);
+  const { config } = deps;
+
   const app = Fastify({
+    trustProxy: true, // behind Railway's proxy: needed for per-IP rate limiting
     logger: {
-      // Card data must never reach the logs (DECISIONS B5).
-      redact: ['req.body.cardNumber', 'req.body.cvv', 'req.headers.authorization'],
+      level: config.LOG_LEVEL,
+      // Bodies aren't logged, but card fields are redacted in case one ever is (DECISIONS B5).
+      redact: [
+        'req.headers.authorization',
+        'req.body.card.number',
+        'req.body.card.cvv',
+        'body.card.number',
+        'body.card.cvv',
+      ],
     },
   });
 
-  app.get('/health', async () => ({ status: 'ok' }));
+  registerErrorHandling(app);
+  await app.register(rateLimit, { global: false });
+  await app.register(fastifyJwt, { secret: config.JWT_SECRET });
+
+  healthRoutes(app, deps);
+  authRoutes(app, deps);
+
+  await app.register(async (secured) => {
+    secured.addHook('onRequest', async (req) => {
+      try {
+        await req.jwtVerify();
+      } catch {
+        throw new HttpError(401, 'unauthorized', 'Your session has expired. Please log in again.');
+      }
+    });
+    paymentRoutes(secured, deps);
+    statsRoutes(secured, deps);
+  });
 
   return app;
 }

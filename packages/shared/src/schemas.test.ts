@@ -5,6 +5,7 @@ import {
   CheckDetailsSchema,
   CreatePaymentRequestSchema,
   issuesToFieldErrors,
+  ListPaymentsQuerySchema,
   LoginRequestSchema,
 } from './schemas';
 
@@ -121,9 +122,32 @@ describe('CreatePaymentRequestSchema', () => {
 
 describe('LoginRequestSchema', () => {
   it('requires both fields', () => {
-    expect(fieldErrors(LoginRequestSchema, { username: ' ', password: '' })).toEqual({
-      username: 'Enter your username',
+    expect(fieldErrors(LoginRequestSchema, { email: ' ', password: '' })).toEqual({
+      email: 'Enter your email',
       password: 'Enter your password',
     });
+  });
+  it('normalizes the email', () => {
+    expect(LoginRequestSchema.parse({ email: ' Tech@Example.COM ', password: 'x' }).email).toBe(
+      'tech@example.com',
+    );
+  });
+  it('rejects a malformed email', () => {
+    expect(fieldErrors(LoginRequestSchema, { email: 'tech@', password: 'x' })).toEqual({
+      email: 'Enter a valid email',
+    });
+  });
+});
+
+describe('ListPaymentsQuerySchema', () => {
+  it('applies the default limit and coerces strings', () => {
+    expect(ListPaymentsQuerySchema.parse({}).limit).toBe(50);
+    expect(ListPaymentsQuerySchema.parse({ limit: '10' }).limit).toBe(10);
+  });
+  it('rejects a reversed range and bad filters', () => {
+    const range = { from: '2026-12-06T00:00:00+02:00', to: '2026-12-01T00:00:00+02:00' };
+    expect(ListPaymentsQuerySchema.safeParse(range).success).toBe(false);
+    expect(ListPaymentsQuerySchema.safeParse({ method: 'cash' }).success).toBe(false);
+    expect(ListPaymentsQuerySchema.safeParse({ limit: '1000' }).success).toBe(false);
   });
 });
