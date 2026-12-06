@@ -7,7 +7,7 @@ import {
   formatCardNumber,
   type CardDetailsInput,
 } from '@workiz/shared';
-import { router, useIsFocused } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Camera, ChevronLeft, ScanLine } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
@@ -18,7 +18,16 @@ import { isUsableExpiry } from '@/lib/ocr/card-parser';
 import { formatExpiryInput, onlyDigits } from '@/lib/payment-flow';
 import { usePaymentDraft } from '@/lib/payment-draft';
 import { colors, radius, sizes, spacing } from '@/theme';
-import { AppHeader, Button, FormScreen, headerIcon, Pill, Screen, Text, TextField } from '@/ui';
+import {
+  AppHeader,
+  Button,
+  FormScreen,
+  lightHeaderIcon,
+  Pill,
+  Screen,
+  Text,
+  TextField,
+} from '@/ui';
 
 type FormOutput = z.output<typeof CardDetailsSchema>;
 
@@ -27,6 +36,11 @@ export default function CardDetailsScreen() {
   const { draft, update, scannedCard, setScannedCard } = usePaymentDraft();
   const [scanned, setScanned] = useState(false);
   const focused = useIsFocused();
+  const { scan } = useLocalSearchParams<{ scan?: string }>();
+  // "Scan card" on Collect payment: open the scanner right away (once).
+  useEffect(() => {
+    if (scan === '1') router.push('/add-payment/scan-card');
+  }, [scan]);
   const [focusNext, setFocusNext] = useState<'cvv' | 'expiry' | null>(null);
   const expiryRef = useRef<TextInputInstance>(null);
   const cvvRef = useRef<TextInputInstance>(null);
@@ -75,11 +89,12 @@ export default function CardDetailsScreen() {
   });
 
   return (
-    <Screen>
+    <Screen white>
       <AppHeader
+        variant="light"
         title="Card details"
         left={{
-          icon: <ChevronLeft {...headerIcon} />,
+          icon: <ChevronLeft {...lightHeaderIcon} />,
           onPress: () => router.back(),
           label: 'Back',
         }}

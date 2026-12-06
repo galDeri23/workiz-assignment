@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 /**
  * Scrollable form body with a footer (the primary button) that stays above the keyboard.
@@ -33,7 +33,6 @@ const styles = StyleSheet.create({
   footer: {
     paddingHorizontal: spacing.screen,
     paddingTop: spacing.md,
-    backgroundColor: colors.bg.page,
     gap: spacing.sm,
   },
 });

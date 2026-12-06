@@ -2,13 +2,19 @@ import type { CardDetailsInput, CheckDetailsInput, Payment, PaymentMethod } from
 import * as Crypto from 'expo-crypto';
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { ScannedCard } from './ocr/card-parser';
+import type { TipChoice } from './tips';
 
 /**
  * Everything typed in the Add Payment flow. Lives only in memory while the modal
  * is open: card data is never persisted, and it's dropped as soon as a charge is done.
  */
 export interface PaymentDraft {
+  /** The amount due, before the tip. */
   amountCents: number | null;
+  /** Whole-dollar or custom tip, added to the charged amount. */
+  tipCents: number;
+  /** What was picked on the tip screen; null until the tip screen is first shown. */
+  tipChoice: TipChoice | null;
   customerName: string;
   method: PaymentMethod | null;
   card: CardDetailsInput | null;
@@ -23,6 +29,8 @@ export interface PaymentDraft {
 
 const EMPTY: PaymentDraft = {
   amountCents: null,
+  tipCents: 0,
+  tipChoice: null,
   customerName: '',
   method: null,
   card: null,
@@ -93,4 +101,9 @@ export function usePaymentDraft(): DraftContextValue {
   const ctx = use(DraftContext);
   if (!ctx) throw new Error('usePaymentDraft must be used inside <PaymentDraftProvider>');
   return ctx;
+}
+
+/** What is actually charged: the amount due plus the tip. */
+export function chargeCents(draft: PaymentDraft): number {
+  return (draft.amountCents ?? 0) + draft.tipCents;
 }

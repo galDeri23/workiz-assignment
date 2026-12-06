@@ -10,7 +10,16 @@ import { deleteImage } from '@/lib/ocr/files';
 import { checkOcrService } from '@/lib/ocr/ocr-service';
 import { usePaymentDraft } from '@/lib/payment-draft';
 import { colors, radius, sizes, spacing } from '@/theme';
-import { AppHeader, Button, Card, FormScreen, headerIcon, LoadingState, Screen, Text } from '@/ui';
+import {
+  AppHeader,
+  Button,
+  Card,
+  FormScreen,
+  lightHeaderIcon,
+  LoadingState,
+  Screen,
+  Text,
+} from '@/ui';
 
 type Phase =
   | { kind: 'idle' }
@@ -97,11 +106,12 @@ export default function CheckScreen() {
     );
 
   return (
-    <Screen>
+    <Screen white>
       <AppHeader
+        variant="light"
         title="Check"
         left={{
-          icon: <ChevronLeft {...headerIcon} />,
+          icon: <ChevronLeft {...lightHeaderIcon} />,
           onPress: () => router.back(),
           label: 'Back',
         }}

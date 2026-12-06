@@ -1,73 +1,71 @@
 import { CustomerNameSchema, parseAmount } from '@workiz/shared';
 import { router } from 'expo-router';
-import { CreditCard, FileText, X } from 'lucide-react-native';
+import {
+  Banknote,
+  ChevronRight,
+  Coins,
+  CreditCard,
+  Pencil,
+  SunMedium,
+  X,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 import { sanitizeAmountInput } from '@/lib/payment-flow';
 import { usePaymentDraft } from '@/lib/payment-draft';
-import { colors, fonts, radius, spacing } from '@/theme';
-import {
-  AppHeader,
-  BottomSheet,
-  Button,
-  FormScreen,
-  headerIcon,
-  Screen,
-  SheetRow,
-  Text,
-  TextField,
-} from '@/ui';
+import { colors, fonts, spacing } from '@/theme';
+import { AppHeader, Button, FormScreen, lightHeaderIcon, Screen, Text, TextField } from '@/ui';
 
-/** Step 1: amount and customer, then pick card or check in a bottom sheet. */
-export default function PaymentDetailsScreen() {
+type Next = 'scan' | 'manual' | 'check';
+
+/**
+ * Step 1, styled after Workiz "Collect payment": the amount due and the customer,
+ * then how to pay. Methods this demo doesn't support are shown, but disabled.
+ */
+export default function CollectPaymentScreen() {
   const { draft, update } = usePaymentDraft();
   const [amount, setAmount] = useState(
     draft.amountCents ? (draft.amountCents / 100).toFixed(2) : '',
   );
   const [customer, setCustomer] = useState(draft.customerName);
   const [errors, setErrors] = useState<{ amount?: string; customer?: string }>({});
-  const [sheetOpen, setSheetOpen] = useState(false);
   const amountRef = useRef<TextInputInstance>(null);
   const customerRef = useRef<TextInputInstance>(null);
 
-  const onContinue = () => {
+  const go = (next: Next) => {
     const parsedAmount = parseAmount(amount);
     const parsedName = CustomerNameSchema.safeParse(customer);
-    const next = {
+    const nextErrors = {
       amount: parsedAmount.ok ? undefined : parsedAmount.error,
       customer: parsedName.success ? undefined : parsedName.error.issues[0]?.message,
     };
-    setErrors(next);
+    setErrors(nextErrors);
     if (!parsedAmount.ok || !parsedName.success) {
-      (next.amount ? amountRef : customerRef).current?.focus();
+      (nextErrors.amount ? amountRef : customerRef).current?.focus();
       return;
     }
-    update({ amountCents: parsedAmount.cents, customerName: parsedName.data });
-    setSheetOpen(true);
-  };
-
-  const choose = (method: 'card' | 'check') => {
-    setSheetOpen(false);
-    update({ method });
-    router.push(method === 'card' ? '/add-payment/card' : '/add-payment/check');
+    update({
+      amountCents: parsedAmount.cents,
+      customerName: parsedName.data,
+      method: next === 'check' ? 'check' : 'card',
+    });
+    if (next === 'check') router.push('/add-payment/check');
+    else
+      router.push({ pathname: '/add-payment/card', params: next === 'scan' ? { scan: '1' } : {} });
   };
 
   return (
-    <Screen>
+    <Screen white>
       <AppHeader
-        title="New payment"
-        left={{ icon: <X {...headerIcon} />, onPress: () => router.back(), label: 'Close' }}
+        variant="light"
+        title="Collect payment"
+        left={{ icon: <X {...lightHeaderIcon} />, onPress: () => router.back(), label: 'Close' }}
       />
-      <FormScreen
-        footer={<Button title="Continue" onPress={onContinue} testID="details-continue" />}
-      >
-        <Pressable
-          onPress={() => amountRef.current?.focus()}
-          style={[styles.amountBox, errors.amount ? styles.amountBoxError : null]}
-          accessibilityLabel="Amount"
-        >
-          <Text variant="overline" color={colors.text.overline}>
-            Amount
+      <FormScreen>
+        <View style={styles.amountBlock}>
+          <Text style={styles.amountLabel} color={colors.text.secondary}>
+            Amount due
           </Text>
           <View style={styles.amountRow}>
             <Text style={styles.currency}>$</Text>
@@ -80,19 +78,37 @@ export default function PaymentDetailsScreen() {
                 if (errors.amount) setErrors((e) => ({ ...e, amount: undefined }));
               }}
               placeholder="0.00"
-              placeholderTextColor={colors.text.tertiary}
+              placeholderTextColor={colors.text.overline}
               keyboardType="decimal-pad"
               returnKeyType="next"
               onSubmitEditing={() => customerRef.current?.focus()}
               autoFocus
               style={styles.amountInput}
-              accessibilityLabel="Amount in dollars"
+              accessibilityLabel="Amount due in dollars"
             />
+            <Pressable
+              onPress={() => amountRef.current?.focus()}
+              accessibilityRole="button"
+              accessibilityLabel="Edit amount"
+              hitSlop={12}
+              style={styles.edit}
+            >
+              <Pencil size={22} color={colors.accent.blue} strokeWidth={1.75} />
+              <Text style={styles.editText} color={colors.accent.blue}>
+                Edit
+              </Text>
+            </Pressable>
           </View>
-          <Text variant="caption" color={errors.amount ? colors.accent.red : colors.text.secondary}>
-            {errors.amount ?? 'USD · up to $100,000.00'}
-          </Text>
-        </Pressable>
+          {errors.amount ? (
+            <Text variant="caption" color={colors.accent.red} accessibilityLiveRegion="polite">
+              {errors.amount}
+            </Text>
+          ) : (
+            <Text variant="caption" color={colors.text.tertiary}>
+              USD · up to $100,000.00
+            </Text>
+          )}
+        </View>
 
         <TextField
           ref={customerRef}
@@ -107,51 +123,130 @@ export default function PaymentDetailsScreen() {
           autoCapitalize="words"
           autoComplete="name"
           returnKeyType="done"
-          onSubmitEditing={onContinue}
           error={errors.customer}
         />
-      </FormScreen>
 
-      <BottomSheet open={sheetOpen} onClose={() => setSheetOpen(false)} title="Payment method">
-        <SheetRow
-          testID="method-card"
-          icon={CreditCard}
-          title="Credit card"
-          subtitle="Scan the card or enter it manually"
-          onPress={() => choose('card')}
-        />
-        <SheetRow
-          testID="method-check"
-          icon={FileText}
-          title="Check"
-          subtitle="Scan the check with the camera"
-          onPress={() => choose('check')}
-        />
-      </BottomSheet>
+        <View style={styles.buttons}>
+          <Button title="Scan card" onPress={() => go('scan')} testID="pay-scan" />
+          <Button
+            title="Type card manually"
+            variant="outline"
+            onPress={() => go('manual')}
+            testID="pay-manual"
+          />
+        </View>
+
+        <View style={styles.or} accessibilityRole="text">
+          <View style={styles.orLine} />
+          <Text style={styles.orText} color={colors.text.tertiary}>
+            OR PAY WITH
+          </Text>
+          <View style={styles.orLine} />
+        </View>
+
+        <View>
+          <MethodRow
+            icon={SunMedium}
+            iconColor={colors.dot.orange}
+            title="Sunbit"
+            detail="Pay over time"
+          />
+          <MethodRow icon={CreditCard} title="Card on file" detail="None saved" />
+          <MethodRow icon={Coins} title="Cash" />
+          <MethodRow icon={Banknote} title="Check" onPress={() => go('check')} testID="pay-check" />
+          <MethodRow title="Other payment methods…" last />
+        </View>
+      </FormScreen>
     </Screen>
   );
 }
 
+/** A "pay with" row. Without `onPress` it's shown greyed out: not available in this demo. */
+function MethodRow({
+  icon: Icon,
+  iconColor = colors.accent.blue,
+  title,
+  detail,
+  onPress,
+  last,
+  testID,
+}: {
+  icon?: LucideIcon;
+  iconColor?: string;
+  title: string;
+  detail?: string;
+  onPress?: () => void;
+  last?: boolean;
+  testID?: string;
+}) {
+  const disabled = !onPress;
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      accessibilityHint={disabled ? 'Not available in this demo' : undefined}
+      style={({ pressed }) => [
+        styles.method,
+        !last && styles.methodDivider,
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={[styles.methodMain, disabled && styles.disabled]}>
+        {Icon ? <Icon size={28} color={iconColor} strokeWidth={1.5} /> : null}
+        <View style={styles.flex}>
+          <Text style={styles.methodTitle}>{title}</Text>
+          {disabled ? (
+            <Text variant="caption" color={colors.text.tertiary}>
+              Not available in this demo
+            </Text>
+          ) : null}
+        </View>
+        {detail ? <Text color={colors.text.secondary}>{detail}</Text> : null}
+      </View>
+      <ChevronRight
+        size={26}
+        color={disabled ? colors.text.overline : colors.text.primary}
+        strokeWidth={1.5}
+      />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  amountBox: {
-    backgroundColor: colors.bg.card,
-    borderRadius: radius.card,
-    padding: spacing.xl,
-    gap: spacing.xs,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-  },
-  amountBoxError: { borderColor: colors.accent.red },
+  flex: { flex: 1 },
+  amountBlock: { gap: spacing.xs, marginTop: spacing.md },
+  amountLabel: { fontFamily: fonts.regular, fontSize: 17 },
   amountRow: { flexDirection: 'row', alignItems: 'center' },
-  currency: { fontFamily: fonts.bold, fontSize: 40, lineHeight: 52, color: colors.text.primary },
+  currency: { fontFamily: fonts.bold, fontSize: 44, lineHeight: 56, color: colors.text.primary },
   amountInput: {
     flex: 1,
     minWidth: 0,
     fontFamily: fonts.bold,
-    fontSize: 40,
-    lineHeight: 52,
+    fontSize: 44,
+    lineHeight: 56,
     color: colors.text.primary,
     paddingVertical: 0,
-    marginLeft: spacing.xs,
+    marginLeft: 2,
   },
+  edit: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  editText: { fontFamily: fonts.medium, fontSize: 18 },
+  buttons: { gap: spacing.md, marginTop: spacing.md },
+  or: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.lg },
+  orLine: { flex: 1, height: 1, backgroundColor: colors.border.divider },
+  orText: { fontFamily: fonts.medium, fontSize: 13, letterSpacing: 1 },
+  method: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    minHeight: 72,
+    paddingVertical: spacing.md,
+  },
+  methodDivider: { borderBottomWidth: 1, borderBottomColor: colors.border.divider },
+  methodMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  methodTitle: { fontFamily: fonts.regular, fontSize: 17, color: colors.text.primary },
+  disabled: { opacity: 0.45 },
+  pressed: { opacity: 0.7 },
 });
