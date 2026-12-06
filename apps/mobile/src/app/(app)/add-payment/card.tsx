@@ -7,28 +7,32 @@ import {
   formatCardNumber,
   type CardDetailsInput,
 } from '@workiz/shared';
-import { router } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
-import { useRef } from 'react';
+import { router, useIsFocused } from 'expo-router';
+import { Camera, ChevronLeft, ScanLine } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import type { z } from 'zod';
 import { formatCents } from '@/lib/format';
+import { isUsableExpiry } from '@/lib/ocr/card-parser';
 import { formatExpiryInput, onlyDigits } from '@/lib/payment-flow';
 import { usePaymentDraft } from '@/lib/payment-draft';
-import { colors, spacing } from '@/theme';
+import { colors, radius, sizes, spacing } from '@/theme';
 import { AppHeader, Button, FormScreen, headerIcon, Pill, Screen, Text, TextField } from '@/ui';
 
 type FormOutput = z.output<typeof CardDetailsSchema>;
 
 /** Card details, validated live with the same rules the server runs (DECISIONS A2). */
 export default function CardDetailsScreen() {
-  const { draft, update } = usePaymentDraft();
+  const { draft, update, scannedCard, setScannedCard } = usePaymentDraft();
+  const [scanned, setScanned] = useState(false);
+  const focused = useIsFocused();
+  const [focusNext, setFocusNext] = useState<'cvv' | 'expiry' | null>(null);
   const expiryRef = useRef<TextInputInstance>(null);
   const cvvRef = useRef<TextInputInstance>(null);
   const nameRef = useRef<TextInputInstance>(null);
 
-  const { control, handleSubmit, formState, getValues } = useForm<
+  const { control, handleSubmit, formState, getValues, setValue } = useForm<
     CardDetailsInput,
     unknown,
     FormOutput
@@ -40,6 +44,29 @@ export default function CardDetailsScreen() {
   const number = useWatch({ control, name: 'number' });
   const brand = detectCardBrand(number);
   const errors = formState.errors;
+
+  // Back from the scanner (once this screen is on top again): fill what it read,
+  // then move to what it can't read (the CVV).
+  useEffect(() => {
+    if (!scannedCard || !focused) return;
+    const opts = { shouldValidate: true, shouldDirty: true, shouldTouch: true };
+    if (scannedCard.number) setValue('number', scannedCard.number, opts);
+    if (scannedCard.expiry) setValue('expiry', scannedCard.expiry, opts);
+    if (scannedCard.cardholderName) setValue('cardholderName', scannedCard.cardholderName, opts);
+    setFocusNext(isUsableExpiry(scannedCard.expiry) ? 'cvv' : 'expiry');
+    setScanned(true);
+    setScannedCard(null);
+  }, [scannedCard, focused, setScannedCard, setValue]);
+
+  // Separate from the effect above, which re-runs when it clears the scan.
+  useEffect(() => {
+    if (!focusNext) return;
+    const timer = setTimeout(() => {
+      (focusNext === 'cvv' ? cvvRef : expiryRef).current?.focus();
+      setFocusNext(null);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [focusNext]);
 
   const onContinue = handleSubmit(() => {
     // Keep what was typed; the server parses and normalizes it again.
@@ -68,6 +95,27 @@ export default function CardDetailsScreen() {
             {draft.amountCents ? formatCents(draft.amountCents) : ''}
           </Text>
         </View>
+
+        <Button
+          title="Scan card"
+          variant="outline"
+          icon={<Camera size={sizes.iconSmall} color={colors.text.primary} strokeWidth={2} />}
+          onPress={() => router.push('/add-payment/scan-card')}
+          testID="card-scan"
+        />
+
+        {scanned ? (
+          <View style={styles.notice} accessibilityLiveRegion="polite" testID="scan-notice">
+            <ScanLine size={sizes.iconSmall} color={colors.pill.info.fg} strokeWidth={2} />
+            <Text variant="caption" color={colors.text.primary} style={styles.flex}>
+              Card scanned. Check the details and enter the CVV from the back of the card.
+            </Text>
+          </View>
+        ) : (
+          <Text variant="caption" color={colors.text.tertiary} style={styles.or}>
+            or enter the details
+          </Text>
+        )}
 
         <Controller
           control={control}
@@ -176,4 +224,13 @@ const styles = StyleSheet.create({
   summary: { flexDirection: 'row', justifyContent: 'space-between' },
   row: { flexDirection: 'row', gap: spacing.md },
   flex: { flex: 1 },
+  or: { textAlign: 'center' },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.square,
+    backgroundColor: colors.pill.info.bg,
+  },
 });

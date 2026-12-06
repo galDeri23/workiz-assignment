@@ -1,6 +1,7 @@
 import type { CardDetailsInput, CheckDetailsInput, Payment, PaymentMethod } from '@workiz/shared';
 import * as Crypto from 'expo-crypto';
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
+import type { ScannedCard } from './ocr/card-parser';
 
 /**
  * Everything typed in the Add Payment flow. Lives only in memory while the modal
@@ -37,6 +38,9 @@ interface DraftContextValue {
   /** The key for the current attempt, created on first use. */
   ensureAttemptKey: () => string;
   setResult: (payment: Payment) => void;
+  /** Hand-off from the card scanner to the card form; the form takes it once. */
+  scannedCard: ScannedCard | null;
+  setScannedCard: (scan: ScannedCard | null) => void;
   /** Same customer and amount, new card: used after a decline. */
   startNewAttempt: () => void;
 }
@@ -45,6 +49,7 @@ const DraftContext = createContext<DraftContextValue | null>(null);
 
 export function PaymentDraftProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<PaymentDraft>(EMPTY);
+  const [scannedCard, setScannedCard] = useState<ScannedCard | null>(null);
 
   const update = useCallback<DraftContextValue['update']>((patch) => {
     setDraft((d) => ({ ...d, ...patch, attemptKey: null, result: null }));
@@ -70,8 +75,16 @@ export function PaymentDraftProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ draft, update, ensureAttemptKey, setResult, startNewAttempt }),
-    [draft, update, ensureAttemptKey, setResult, startNewAttempt],
+    () => ({
+      draft,
+      update,
+      ensureAttemptKey,
+      setResult,
+      startNewAttempt,
+      scannedCard,
+      setScannedCard,
+    }),
+    [draft, update, ensureAttemptKey, setResult, startNewAttempt, scannedCard],
   );
   return <DraftContext value={value}>{children}</DraftContext>;
 }
