@@ -149,6 +149,8 @@ const styles = StyleSheet.create({
   doneText: {
     fontFamily: fonts.medium,
     fontSize: 52,
+    // Android clips text to its line box; Poppins needs ~1.3× the size.
+    lineHeight: 68,
     letterSpacing: 6,
     color: '#FFFFFF',
   },

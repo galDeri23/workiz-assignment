@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_SCAN,
   findCardholderName,
   findCardNumber,
   findPrintedCardNumber,
   findExpiry,
-  isScanComplete,
   isUsableExpiry,
   liveCardDigits,
-  voteCardNumber,
   looksLikeCard,
-  mergeScans,
   parseCardText,
 } from './card-parser';
 
@@ -129,33 +125,6 @@ describe('parseCardText', () => {
   });
 });
 
-describe('mergeScans / isScanComplete', () => {
-  const number = '4242 4242 4242 4242';
-
-  it('keeps the first value read for each field', () => {
-    const a = mergeScans(EMPTY_SCAN, { number, expiry: null, cardholderName: null });
-    const b = mergeScans(a, { number: null, expiry: '08/30', cardholderName: 'JANE DOE' });
-    expect(b).toEqual({ number, expiry: '08/30', cardholderName: 'JANE DOE' });
-    expect(mergeScans(b, { ...EMPTY_SCAN, expiry: '09/31' }).expiry).toBe('08/30');
-  });
-
-  it('is never complete without a number', () => {
-    expect(isScanComplete({ number: null, expiry: '08/30', cardholderName: 'JANE DOE' }, 9)).toBe(
-      false,
-    );
-  });
-
-  it('is complete at once when every field is read', () => {
-    expect(isScanComplete({ number, expiry: '08/30', cardholderName: 'JANE DOE' }, 0)).toBe(true);
-  });
-
-  it('waits a couple of frames for missing fields, then stops', () => {
-    const partial = { number, expiry: '08/30', cardholderName: null };
-    expect(isScanComplete(partial, 1)).toBe(false);
-    expect(isScanComplete(partial, 2)).toBe(true);
-  });
-});
-
 describe('isUsableExpiry', () => {
   const now = new Date(2026, 11, 6);
   it('accepts a future date and rejects expired or missing ones', () => {
@@ -214,17 +183,16 @@ describe('looksLikeCard', () => {
   });
 });
 
-describe('voteCardNumber', () => {
-  it('fixes a different misread digit in each frame', () => {
-    // 4242 4242 4242 4242 with one wrong digit per frame.
-    const reads = ['4242 4242 4842 4242', '4242 4242 4242 4212', '4248 4242 4242 4242'];
-    expect(voteCardNumber(reads)).toBe('4242 4242 4242 4242');
+describe('numbers split over two lines', () => {
+  const split = ['leumi', '4580 4321', '3678 1234', 'GOOD THRU 01/22'];
+  it('finds the printed number across the line break', () => {
+    expect(findPrintedCardNumber(split)).toBe('4580 4321 3678 1234');
+    expect(findPrintedCardNumber(['4242 4242\n4242 4242'])).toBe('4242 4242 4242 4242');
   });
-  it('needs at least two frames of the same length', () => {
-    expect(voteCardNumber(['4242 4242 4242 4242'])).toBeNull();
-    expect(voteCardNumber(['4242 4242 4242 4242', '3714 496353 98431'])).toBeNull();
+  it('shows the whole number live', () => {
+    expect(liveCardDigits(split)).toBe('4580 4321 3678 1234');
   });
-  it('returns nothing when the vote fails Luhn', () => {
-    expect(voteCardNumber(['4580 4321 3678 1234', '4580 4321 3678 1234'])).toBeNull();
+  it('does not join groups with a word in between', () => {
+    expect(findPrintedCardNumber(['4580 4321', 'VISA', '3678 1234'])).toBeNull();
   });
 });

@@ -43,7 +43,8 @@
           "barcodeScannerEnabled": false
         }
       ],
-      "./plugins/with-ltr-layout"
+      "./plugins/with-ltr-layout",
+      "./plugins/with-bundled-ocr-model"
     ],
     "experiments": {
       "typedRoutes": true,

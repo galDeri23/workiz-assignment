@@ -1,9 +1,11 @@
 import { checkRoutingNumber } from '@workiz/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  CHECK_READS_NEEDED,
   confirmedCheck,
   EMPTY_TALLY,
   isCompleteCheck,
+  isValidRouting,
   looksLikeCheck,
   parseCheckText,
   tallyCheck,
@@ -87,10 +89,49 @@ describe('parseCheckText', () => {
     expect(isCompleteCheck(parseCheckText(blocks))).toBe(true);
   });
 
-  it('rejects a routing number with a bad checksum', () => {
+  it('returns a routing number with a bad checksum but never as complete', () => {
     const scan = parseCheckText(checkFront('⑆021000022⑆ 1234567890⑈ 1052'));
-    expect(scan.routingNumber).toBeNull();
+    expect(scan).toEqual({
+      routingNumber: '021000022',
+      accountNumber: '1234567890',
+      checkNumber: '1052',
+    });
+    expect(isValidRouting(scan.routingNumber)).toBe(false);
     expect(isCompleteCheck(scan)).toBe(false);
+  });
+
+  it('reads digit lookalikes on the MICR line', () => {
+    expect(parseCheckText(checkFront(`; O21OOOO2l : I234S67B9O" 1O52`, 'No. 1052'))).toEqual({
+      routingNumber: CHASE,
+      accountNumber: '1234567890',
+      checkNumber: '1052',
+    });
+  });
+
+  it('reads a MICR line that OCR split into two blocks', () => {
+    expect(parseCheckText(checkFront(`: ${CHASE} :`).concat('000123456789'))).toEqual({
+      routingNumber: CHASE,
+      accountNumber: '000123456789',
+      checkNumber: '1052',
+    });
+  });
+
+  it('reads a business check whose check number is printed at the top', () => {
+    expect(parseCheckText(checkFront(`PO006575079# ${BOFA} 5473119805`, '6575079'))).toEqual({
+      routingNumber: BOFA,
+      accountNumber: '5473119805',
+      checkNumber: '6575079',
+    });
+  });
+
+  it('skips the amount, the date and the bank fraction', () => {
+    const blocks = [
+      ...checkFront(`:${CHASE}: 1234567890" 1052`),
+      '$1,100.00',
+      '06/25/2022',
+      '50-4/120',
+    ];
+    expect(isCompleteCheck(parseCheckText(blocks))).toBe(true);
   });
 
   it('drops an account number that is too short', () => {
@@ -98,7 +139,7 @@ describe('parseCheckText', () => {
   });
 
   it('ignores 1–2 digit noise from misread symbols', () => {
-    expect(parseCheckText(checkFront(`⑆${CHASE}⑆ 7 1234567890⑈ 1052`))).toEqual({
+    expect(parseCheckText(checkFront(`⑆${CHASE}⑆ 7⑈ 1234567890⑈ 1052`))).toEqual({
       routingNumber: CHASE,
       accountNumber: '1234567890',
       checkNumber: '1052',
@@ -141,19 +182,37 @@ describe('tallyCheck / confirmedCheck', () => {
     checkNumber,
   });
 
-  it('trusts a field only after two frames agree', () => {
-    const once = tallyCheck(EMPTY_TALLY, read(CHASE, '1234567890', '1052'));
-    expect(confirmedCheck(once)).toEqual(read(null, null, null));
-    const twice = tallyCheck(once, read(CHASE, '1234567890', '1052'));
-    expect(confirmedCheck(twice)).toEqual(read(CHASE, '1234567890', '1052'));
+  const tallyOf = (...reads: ReturnType<typeof read>[]) => reads.reduce(tallyCheck, EMPTY_TALLY);
+
+  it('trusts a checksum-valid routing number after two reads', () => {
+    const twice = tallyOf(read(CHASE, null, null), read(CHASE, null, null));
+    expect(confirmedCheck(twice).routingNumber).toBe(CHASE);
   });
 
-  it('picks the value most frames read and ignores fields a frame missed', () => {
-    let tally = EMPTY_TALLY;
-    tally = tallyCheck(tally, read(CHASE, '1234567890', null));
-    tally = tallyCheck(tally, read(CHASE, '1234567800', '1052'));
-    tally = tallyCheck(tally, read(null, '1234567890', '1052'));
-    expect(confirmedCheck(tally)).toEqual(read(CHASE, '1234567890', '1052'));
+  it(`trusts other fields after ${CHECK_READS_NEEDED} reads`, () => {
+    const same = read('021000022', '1234567890', '1052');
+    const frames = Array.from({ length: CHECK_READS_NEEDED }, () => same);
+    expect(confirmedCheck(tallyOf(...frames.slice(1)))).toEqual(read(null, null, null));
+    expect(confirmedCheck(tallyOf(...frames))).toEqual(same);
+  });
+
+  it('waits while two values are close', () => {
+    const a = read(null, '1234567890', null);
+    const b = read(null, '1234567800', null);
+    expect(confirmedCheck(tallyOf(a, a, a, a, b, b, b)).accountNumber).toBeNull();
+    expect(confirmedCheck(tallyOf(a, a, a, a, a, b, b, b)).accountNumber).toBe('1234567890');
+  });
+
+  it('counts a read with dropped digits for the full number', () => {
+    const full = read(null, '5473119805', null);
+    const short = read(null, '54739805', null);
+    const tally = tallyOf(full, full, short, short, short);
+    expect(confirmedCheck(tally).accountNumber).toBe('5473119805');
+  });
+
+  it('ignores fields a frame missed', () => {
+    const tally = tallyOf(...Array.from({ length: 4 }, () => read(CHASE, null, '1052')));
+    expect(confirmedCheck(tally)).toEqual(read(CHASE, null, '1052'));
   });
 });
 

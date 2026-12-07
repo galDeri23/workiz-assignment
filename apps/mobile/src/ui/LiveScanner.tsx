@@ -1,7 +1,8 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { router } from 'expo-router';
 import { Camera, Check, Flashlight, FlashlightOff, X } from 'lucide-react-native';
-import { type ReactNode, type RefObject, useState } from 'react';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { type ReactNode, type RefObject, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -11,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { frameToPhotoRect, type ScanRegion } from '@/lib/ocr/crop';
 import { deleteImage } from '@/lib/ocr/files';
 import type { OcrService } from '@/lib/ocr/ocr-service';
 import { colors, fonts, radius, sizes, spacing } from '@/theme';
@@ -105,6 +107,7 @@ export function LiveScanner({
   hint,
   note,
   fallback,
+  regionRef,
 }: {
   title: string;
   /** Width / height of the document. */
@@ -121,14 +124,28 @@ export function LiveScanner({
   /** Small print above the fallback button. */
   note: string;
   fallback: ScannerFallback;
+  /** Filled with where the frame is on screen, so each photo can be cropped to it. */
+  regionRef: RefObject<ScanRegion | null>;
 }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [torch, setTorch] = useState(false);
   const frameWidth = Math.min(width - spacing.xl * 2, 420);
+  const view = useRef<ScanRegion['view'] | null>(null);
+  const frame = useRef<ScanRegion['frame'] | null>(null);
+  const publishRegion = () => {
+    regionRef.current =
+      view.current && frame.current ? { view: view.current, frame: frame.current } : null;
+  };
 
   return (
-    <View style={styles.screen}>
+    <View
+      style={styles.screen}
+      onLayout={(e) => {
+        view.current = e.nativeEvent.layout;
+        publishRegion();
+      }}
+    >
       <CameraView
         ref={cameraRef}
         style={StyleSheet.absoluteFill}
@@ -171,6 +188,11 @@ export function LiveScanner({
       <View style={styles.middle} pointerEvents="none">
         <View
           testID="scan-frame"
+          // The middle layer fills the screen, so this position is also on-screen.
+          onLayout={(e) => {
+            frame.current = e.nativeEvent.layout;
+            publishRegion();
+          }}
           style={[
             styles.frame,
             { width: frameWidth, height: frameWidth / ratio },
@@ -246,16 +268,32 @@ export function ReadoutDetails({ values }: { values: (string | null)[] }) {
   );
 }
 
-/** Takes one photo, reads it and deletes it: no image is kept. */
-export async function readFrame(camera: CameraView | null, ocr: OcrService): Promise<string[]> {
+/**
+ * Takes one photo, crops it to the scan frame, reads it and deletes both images:
+ * no image is kept. Without a known frame (not laid out yet) it reads the whole photo.
+ */
+export async function readFrame(
+  camera: CameraView | null,
+  ocr: OcrService,
+  region: ScanRegion | null,
+): Promise<string[]> {
   if (!camera) throw new Error('Camera not ready');
   // High quality: strong JPEG compression blurs embossed and MICR digits.
-  const photo = await camera.takePictureAsync({ quality: 0.85, shutterSound: false });
+  const photo = await camera.takePictureAsync({ quality: 0.9, shutterSound: false });
   if (!photo) throw new Error('No photo');
+  let cropped: string | null = null;
   try {
-    return await ocr.recognizeText(photo.uri);
+    if (region && ocr.kind !== 'mock') {
+      const rect = frameToPhotoRect(region, photo);
+      const image = await ImageManipulator.manipulate(photo.uri)
+        .crop({ originX: rect.x, originY: rect.y, width: rect.width, height: rect.height })
+        .renderAsync();
+      cropped = (await image.saveAsync({ compress: 0.95, format: SaveFormat.JPEG })).uri;
+    }
+    return await ocr.recognizeText(cropped ?? photo.uri);
   } finally {
     deleteImage(photo.uri);
+    if (cropped) deleteImage(cropped);
   }
 }
 

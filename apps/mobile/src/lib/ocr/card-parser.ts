@@ -25,6 +25,7 @@ const LOOKALIKES: Record<string, string> = {
   Q: '0',
   I: '1',
   l: '1',
+  L: '1',
   i: '1',
   '|': '1',
   '!': '1',
@@ -34,13 +35,16 @@ const LOOKALIKES: Record<string, string> = {
   s: '5',
   G: '6',
   b: '6',
+  h: '6',
+  A: '4',
+  Y: '4',
   T: '7',
   B: '8',
   g: '9',
 };
 
 /**
- * A token that is mostly digits, with lookalikes fixed ("42O4" → "4204").
+ * A token that is at least half digits, with lookalikes fixed ("Sb78" → "5678").
  * Returns null for real words, so "VISA" or "BANK" never become digits.
  */
 function digitToken(token: string): string | null {
@@ -58,7 +62,7 @@ function digitToken(token: string): string | null {
       return null;
     }
   }
-  return out.length > 0 && digits * 2 > out.length ? out : null;
+  return digits > 0 && digits * 2 >= out.length ? out : null;
 }
 
 /**
@@ -101,22 +105,31 @@ export function findCardNumber(lines: readonly string[]): string | null {
  * form then flags it as invalid, so the user sees what was read and can fix it.
  */
 export function findPrintedCardNumber(lines: readonly string[]): string | null {
-  for (const line of lines) {
-    for (const row of line.split('\n')) {
-      const tokens = row.trim().split(/\s+/).map(digitToken);
-      for (let i = 0; i < tokens.length; i++) {
-        const four = tokens.slice(i, i + 4);
-        if (four.length === 4 && four.every((t) => t?.length === 4)) {
-          return formatCardNumber(four.join(''));
-        }
-        const amex = tokens.slice(i, i + 3);
-        if (amex.map((t) => t?.length).join('-') === '4-6-5') {
-          return formatCardNumber(amex.join(''));
-        }
-      }
+  const tokens = digitTokens(lines);
+  for (let i = 0; i < tokens.length; i++) {
+    const four = tokens.slice(i, i + 4);
+    if (four.length === 4 && four.every((t) => t?.length === 4)) {
+      return formatCardNumber(four.join(''));
+    }
+    const amex = tokens.slice(i, i + 3);
+    if (amex.map((t) => t?.length).join('-') === '4-6-5') {
+      return formatCardNumber(amex.join(''));
     }
   }
   return null;
+}
+
+/**
+ * Every word in reading order, across lines and blocks, as digits (lookalikes fixed)
+ * or null for a real word. OCR often splits a card number over two lines
+ * ("4580 4321" / "3678 1234"), so groups are matched across line breaks; any word
+ * in between still breaks them apart.
+ */
+function digitTokens(lines: readonly string[]): (string | null)[] {
+  return lines
+    .flatMap((line) => line.split(/\s+/))
+    .filter(Boolean)
+    .map(digitToken);
 }
 
 /**
@@ -125,16 +138,11 @@ export function findPrintedCardNumber(lines: readonly string[]): string | null {
  */
 export function liveCardDigits(lines: readonly string[]): string | null {
   let best: string[] = [];
-  for (const line of lines) {
-    for (const row of line.split('\n')) {
-      let run: string[] = [];
-      for (const raw of row.trim().split(/\s+/)) {
-        const digits = raw ? digitToken(raw) : null;
-        if (digits && digits.length >= 3) run.push(digits);
-        else run = [];
-        if (run.join('').length > best.join('').length) best = [...run];
-      }
-    }
+  let run: string[] = [];
+  for (const digits of digitTokens(lines)) {
+    if (digits && digits.length >= 3) run.push(digits);
+    else run = [];
+    if (run.join('').length > best.join('').length) best = [...run];
   }
   return best.join('').length >= 6 ? best.join(' ') : null;
 }
@@ -151,37 +159,34 @@ export function looksLikeCard(lines: readonly string[]): boolean {
 }
 
 /**
- * Builds a card number from several frames, digit by digit: each position takes
- * the digit most frames agree on. Embossed digits catch the light differently in
- * every frame, so each frame tends to misread a different digit; together they
- * usually agree on the right one. Only a result that passes Luhn is returned.
- *
- * @param reads Printed numbers from recent frames (see findPrintedCardNumber).
+ * Each OCR line as runs of digit groups, the way a card number is printed:
+ * lookalikes fixed, runs broken by words, and merged groups split back
+ * ("43213678" → "4321", "3678"). Single groups are left out.
  */
-export function voteCardNumber(reads: readonly string[]): string | null {
-  const byLength = new Map<number, string[]>();
-  for (const read of reads) {
-    const digits = read.replace(/\D/g, '');
-    byLength.set(digits.length, [...(byLength.get(digits.length) ?? []), digits]);
-  }
-  for (const group of byLength.values()) {
-    if (group.length < 2) continue;
-    let voted = '';
-    for (let i = 0; i < group[0]!.length; i++) {
-      const counts = new Map<string, number>();
-      for (const digits of group) counts.set(digits[i]!, (counts.get(digits[i]!) ?? 0) + 1);
-      voted += [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+export function splitDigitRows(lines: readonly string[]): string[][] {
+  const rows: string[][] = [];
+  for (const line of lines) {
+    for (const text of line.split('\n')) {
+      let run: string[] = [];
+      const flush = () => {
+        if (run.length >= 2) rows.push(run);
+        run = [];
+      };
+      for (const raw of text.split(/\s+/).filter(Boolean)) {
+        const digits = digitToken(raw);
+        if (!digits) {
+          flush();
+          continue;
+        }
+        if (digits.length > 4 && digits.length % 4 === 0 && digits.length <= 16) {
+          for (let i = 0; i < digits.length; i += 4) run.push(digits.slice(i, i + 4));
+        } else run.push(digits);
+      }
+      flush();
     }
-    if (checkCardNumber(voted) === null) return formatCardNumber(voted);
   }
-  return null;
+  return rows;
 }
-
-/** How many recent frames the vote looks at. */
-export const VOTE_FRAMES = 6;
-
-/** Same printed number in this many frames before it's used without a valid checksum. */
-export const UNVERIFIED_NUMBER_READS = 3;
 
 function fixLookalikes(text: string): string {
   return text.replace(/[^0-9]/g, (ch) => LOOKALIKES[ch] ?? ch);
@@ -238,28 +243,6 @@ export function parseCardText(lines: readonly string[]): ScannedCard {
     expiry: findExpiry(lines),
     cardholderName: findCardholderName(lines),
   };
-}
-
-/** Combines frames: the first value read for each field sticks. */
-export function mergeScans(acc: ScannedCard, next: ScannedCard): ScannedCard {
-  return {
-    number: acc.number ?? next.number,
-    expiry: acc.expiry ?? next.expiry,
-    cardholderName: acc.cardholderName ?? next.cardholderName,
-  };
-}
-
-/** Frames to keep reading after the number, hoping to also catch expiry and name. */
-export const EXTRA_FRAMES_AFTER_NUMBER = 2;
-
-/**
- * Done when every field is read, or the number is read and a couple more frames
- * didn't add anything (many cards print no name, or OCR misses it).
- */
-export function isScanComplete(scan: ScannedCard, framesSinceNumber: number): boolean {
-  if (!scan.number) return false;
-  if (scan.expiry && scan.cardholderName) return true;
-  return framesSinceNumber >= EXTRA_FRAMES_AFTER_NUMBER;
 }
 
 /** True if the expiry is usable as-is (helps the form decide what to focus). */

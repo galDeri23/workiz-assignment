@@ -5,7 +5,12 @@ import { AlertCircle, ChevronLeft, CircleCheck, CircleX, ScanLine } from 'lucide
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { formatCents } from '@/lib/format';
-import { isCompleteCheck, parseCheckText, type ScannedCheck } from '@/lib/ocr/check-parser';
+import {
+  isCompleteCheck,
+  isValidRouting,
+  parseCheckText,
+  type ScannedCheck,
+} from '@/lib/ocr/check-parser';
 import { deleteImage } from '@/lib/ocr/files';
 import { checkOcrService } from '@/lib/ocr/ocr-service';
 import { usePaymentDraft } from '@/lib/payment-draft';
@@ -207,10 +212,16 @@ function ScanIntro() {
 
 function ScanResult({ scan }: { scan: ScannedCheck }) {
   const complete = isCompleteCheck(scan);
+  const badRouting = scan.routingNumber !== null && !isValidRouting(scan.routingNumber);
   return (
     <View style={styles.result}>
       <Card>
-        <Field label="Routing number" value={scan.routingNumber} testID="check-routing" />
+        <Field
+          label="Routing number"
+          value={scan.routingNumber}
+          invalid={badRouting}
+          testID="check-routing"
+        />
         <Field label="Account number" value={scan.accountNumber} testID="check-account" />
         <Field label="Check number" value={scan.checkNumber} testID="check-number" last />
       </Card>
@@ -222,8 +233,9 @@ function ScanResult({ scan }: { scan: ScannedCheck }) {
         <View style={styles.errorBox} accessibilityLiveRegion="polite" testID="check-incomplete">
           <AlertCircle size={sizes.iconSmall} color={colors.pill.danger.fg} strokeWidth={2} />
           <Text color={colors.text.primary} style={styles.flex}>
-            Some numbers couldn't be read. Rescan with the check flat, in good light, and the bottom
-            line sharp.
+            {badRouting
+              ? `${scan.routingNumber} isn't a valid US routing number (it fails the bank checksum). Sample checks often print made-up numbers; rescan a real check.`
+              : "Some numbers couldn't be read. Rescan with the check flat, in good light, and the bottom line sharp."}
           </Text>
         </View>
       )}
@@ -234,20 +246,24 @@ function ScanResult({ scan }: { scan: ScannedCheck }) {
 function Field({
   label,
   value,
+  invalid = false,
   testID,
   last,
 }: {
   label: string;
   value: string | null;
+  /** Read, but fails validation: shown in red so the user sees what was read. */
+  invalid?: boolean;
   testID: string;
   last?: boolean;
 }) {
-  const Icon = value ? CircleCheck : CircleX;
+  const ok = !!value && !invalid;
+  const Icon = ok ? CircleCheck : CircleX;
   return (
     <View style={[styles.field, !last && styles.divider]} testID={testID}>
       <Icon
         size={sizes.iconSmall}
-        color={value ? colors.pill.success.fg : colors.pill.danger.fg}
+        color={ok ? colors.pill.success.fg : colors.pill.danger.fg}
         strokeWidth={2}
       />
       <Text color={colors.text.secondary} style={styles.flex}>
@@ -256,8 +272,8 @@ function Field({
       <Text
         variant="bodyStrong"
         numeric
-        color={value ? colors.text.primary : colors.pill.danger.fg}
-        accessibilityLabel={`${label}: ${value ?? 'not read'}`}
+        color={ok ? colors.text.primary : colors.pill.danger.fg}
+        accessibilityLabel={`${label}: ${value ?? 'not read'}${invalid ? ', not valid' : ''}`}
       >
         {value ?? 'Not read'}
       </Text>

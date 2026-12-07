@@ -154,9 +154,15 @@ function usePaymentCelebration(stats: StatsResponse | undefined) {
     setBurst((b) => b + 1);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     clearCelebration();
+  }, [arrived, celebrated]);
+
+  // Its own effect: clearCelebration() above re-runs that one, which would cancel
+  // a timer started there and leave the card green for good.
+  useEffect(() => {
+    if (!doneId) return;
     const timer = setTimeout(() => setDoneId(null), DONE_VISIBLE_MS);
     return () => clearTimeout(timer);
-  }, [arrived, celebrated]);
+  }, [doneId]);
 
   return { doneId, burst };
 }

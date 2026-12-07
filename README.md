@@ -120,7 +120,7 @@ npm test
 
 - **`packages/shared`**: 131 unit tests for every validation rule (Luhn, brands, expiry edges, ABA checksum, amounts, names).
 - **`apps/server`**: 33 API tests with real Redis: auth, validation, idempotent replay, concurrent duplicates, key reuse with a different body, simulated failures, declines, reports pagination, stats and insights in different time zones.
-- **`apps/mobile`**: 140 tests for the app's logic: retry/backoff, input formatting, the card and MICR parsers, report ranges and the date-range calendar, tips, insights (pace, peak hours, heatmap), stats formatting.
+- **`apps/mobile`**: 155 tests for the app's logic: retry/backoff, input formatting, the card and MICR parsers, the live scan sessions (voting across frames), report ranges and the date-range calendar, tips, insights (pace, peak hours, heatmap), stats formatting.
 
 CI (GitHub Actions) runs lint, format check, typecheck, all tests against a Redis service, and the server build on every push.
 
