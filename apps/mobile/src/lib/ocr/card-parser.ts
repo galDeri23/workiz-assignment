@@ -94,6 +94,34 @@ export function findCardNumber(lines: readonly string[]): string | null {
   return best ? formatCardNumber(best) : null;
 }
 
+/**
+ * Finds a number printed in the usual card layout (4-4-4-4, or 4-6-5 for Amex)
+ * even when it fails the Luhn check, e.g. a sample card in an ad or a misread digit.
+ * The scanner accepts it only after reading the same digits several times; the card
+ * form then flags it as invalid, so the user sees what was read and can fix it.
+ */
+export function findPrintedCardNumber(lines: readonly string[]): string | null {
+  for (const line of lines) {
+    for (const row of line.split('\n')) {
+      const tokens = row.trim().split(/\s+/).map(digitToken);
+      for (let i = 0; i < tokens.length; i++) {
+        const four = tokens.slice(i, i + 4);
+        if (four.length === 4 && four.every((t) => t?.length === 4)) {
+          return formatCardNumber(four.join(''));
+        }
+        const amex = tokens.slice(i, i + 3);
+        if (amex.map((t) => t?.length).join('-') === '4-6-5') {
+          return formatCardNumber(amex.join(''));
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Same printed number in this many frames before it's used without a valid checksum. */
+export const UNVERIFIED_NUMBER_READS = 3;
+
 function fixLookalikes(text: string): string {
   return text.replace(/[^0-9]/g, (ch) => LOOKALIKES[ch] ?? ch);
 }

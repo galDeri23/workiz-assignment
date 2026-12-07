@@ -3,6 +3,7 @@ import {
   EMPTY_SCAN,
   findCardholderName,
   findCardNumber,
+  findPrintedCardNumber,
   findExpiry,
   isScanComplete,
   isUsableExpiry,
@@ -158,5 +159,24 @@ describe('isUsableExpiry', () => {
     expect(isUsableExpiry('08/30', now)).toBe(true);
     expect(isUsableExpiry('01/20', now)).toBe(false);
     expect(isUsableExpiry(null, now)).toBe(false);
+  });
+});
+
+describe('findPrintedCardNumber', () => {
+  it('reads a 4-4-4-4 number even when the checksum fails', () => {
+    expect(findCardNumber(['4580 4321 3678 1234'])).toBeNull();
+    expect(findPrintedCardNumber(['Cal.', '4580 4321 3678 1234', '01/25'])).toBe(
+      '4580 4321 3678 1234',
+    );
+  });
+  it('fixes lookalike characters', () => {
+    expect(findPrintedCardNumber(['458O 4321 3678 l234'])).toBe('4580 4321 3678 1234');
+  });
+  it('reads the Amex 4-6-5 layout', () => {
+    expect(findPrintedCardNumber(['3714 496353 98431'])).toBe('3714 496353 98431');
+  });
+  it('ignores phone numbers, dates and short groups', () => {
+    expect(findPrintedCardNumber(['123 - 123456/78', '01/25', '1-800-555-0199'])).toBeNull();
+    expect(findPrintedCardNumber(['4580 4321 3678'])).toBeNull();
   });
 });

@@ -220,16 +220,27 @@ const styles = StyleSheet.create({
   amountBlock: { gap: spacing.xs, marginTop: spacing.md },
   amountLabel: { fontFamily: fonts.regular, fontSize: 17 },
   amountRow: { flexDirection: 'row', alignItems: 'center' },
-  currency: { fontFamily: fonts.bold, fontSize: 44, lineHeight: 56, color: colors.text.primary },
+  // No lineHeight on these: an Android TextInput with a fixed lineHeight clips Poppins'
+  // tall glyphs and shrinks the digits. A fixed height and no font padding keep the
+  // "$" and the amount the same size and on one baseline.
+  currency: {
+    fontFamily: fonts.bold,
+    fontSize: 44,
+    includeFontPadding: false,
+    color: colors.text.primary,
+  },
   amountInput: {
     flex: 1,
     minWidth: 0,
+    height: 64,
     fontFamily: fonts.bold,
     fontSize: 44,
-    lineHeight: 56,
+    includeFontPadding: false,
+    textAlignVertical: 'center',
     color: colors.text.primary,
     paddingVertical: 0,
-    marginLeft: 2,
+    paddingHorizontal: 0,
+    marginLeft: 4,
   },
   edit: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   editText: { fontFamily: fonts.medium, fontSize: 18 },

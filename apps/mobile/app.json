@@ -42,7 +42,8 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": false
         }
-      ]
+      ],
+      "./plugins/with-ltr-layout"
     ],
     "experiments": {
       "typedRoutes": true,

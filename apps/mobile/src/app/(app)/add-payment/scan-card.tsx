@@ -14,10 +14,12 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   EMPTY_SCAN,
+  findPrintedCardNumber,
   isScanComplete,
   mergeScans,
   parseCardText,
   type ScannedCard,
+  UNVERIFIED_NUMBER_READS,
 } from '@/lib/ocr/card-parser';
 import { deleteImage } from '@/lib/ocr/files';
 import { cardOcrService, type OcrService } from '@/lib/ocr/ocr-service';
@@ -70,12 +72,21 @@ function CardScanner() {
     void (async () => {
       let scan = EMPTY_SCAN;
       let framesSinceNumber = 0;
+      // A printed number that fails the checksum, and how many frames in a row read it.
+      let printed = { number: '', reads: 0 };
       while (!cancelled) {
         try {
           const lines = await readFrame(cameraRef.current, ocr);
           if (cancelled) return;
           if (scan.number) framesSinceNumber++;
-          scan = mergeScans(scan, parseCardText(lines));
+          const frame = parseCardText(lines);
+          if (!scan.number && !frame.number) {
+            const seen = findPrintedCardNumber(lines);
+            if (seen)
+              printed = { number: seen, reads: seen === printed.number ? printed.reads + 1 : 1 };
+            if (printed.reads >= UNVERIFIED_NUMBER_READS) frame.number = printed.number;
+          }
+          scan = mergeScans(scan, frame);
           setFound(scan);
           if (isScanComplete(scan, framesSinceNumber)) {
             void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -110,6 +121,8 @@ function CardScanner() {
         style={StyleSheet.absoluteFill}
         facing="back"
         enableTorch={torch}
+        // No shutter blink: frames are taken every few hundred ms just to read the text.
+        animateShutter={false}
         active={focused}
         onCameraReady={() => setReady(true)}
         onMountError={() => setReady(false)}
