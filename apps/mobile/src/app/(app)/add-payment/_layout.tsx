@@ -16,6 +16,10 @@ export default function AddPaymentLayout() {
           options={{ animation: 'fade', contentStyle: { backgroundColor: '#000' } }}
         />
         <Stack.Screen name="check" />
+        <Stack.Screen
+          name="scan-check"
+          options={{ animation: 'fade', contentStyle: { backgroundColor: '#000' } }}
+        />
         <Stack.Screen name="review" />
         {/* No swipe back from the result: the payment is done. */}
         <Stack.Screen name="result" options={{ gestureEnabled: false }} />

@@ -9,6 +9,7 @@ export * from './FilterChip';
 export * from './FormScreen';
 export * from './GoalRing';
 export * from './Insights';
+export * from './LiveScanner';
 export * from './PaymentCard';
 export * from './PaymentTile';
 export * from './Pill';

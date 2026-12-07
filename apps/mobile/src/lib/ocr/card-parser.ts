@@ -119,6 +119,67 @@ export function findPrintedCardNumber(lines: readonly string[]): string | null {
   return null;
 }
 
+/**
+ * The digits seen in one frame, grouped as printed, for the live preview on the
+ * camera: the longest row of digit groups (at least 6 digits). Not validated.
+ */
+export function liveCardDigits(lines: readonly string[]): string | null {
+  let best: string[] = [];
+  for (const line of lines) {
+    for (const row of line.split('\n')) {
+      let run: string[] = [];
+      for (const raw of row.trim().split(/\s+/)) {
+        const digits = raw ? digitToken(raw) : null;
+        if (digits && digits.length >= 3) run.push(digits);
+        else run = [];
+        if (run.join('').length > best.join('').length) best = [...run];
+      }
+    }
+  }
+  return best.join('').length >= 6 ? best.join(' ') : null;
+}
+
+/**
+ * True when a frame shows something card-like where the scanner reads best:
+ * a card number (valid or not), an expiry date, or at least 8 digits in groups.
+ * Drives the frame colour (red → green). A name alone doesn't count: lots of
+ * things around a card have upper-case words.
+ */
+export function looksLikeCard(lines: readonly string[]): boolean {
+  if (findCardNumber(lines) || findPrintedCardNumber(lines) || findExpiry(lines)) return true;
+  return (liveCardDigits(lines)?.replace(/\D/g, '').length ?? 0) >= 8;
+}
+
+/**
+ * Builds a card number from several frames, digit by digit: each position takes
+ * the digit most frames agree on. Embossed digits catch the light differently in
+ * every frame, so each frame tends to misread a different digit; together they
+ * usually agree on the right one. Only a result that passes Luhn is returned.
+ *
+ * @param reads Printed numbers from recent frames (see findPrintedCardNumber).
+ */
+export function voteCardNumber(reads: readonly string[]): string | null {
+  const byLength = new Map<number, string[]>();
+  for (const read of reads) {
+    const digits = read.replace(/\D/g, '');
+    byLength.set(digits.length, [...(byLength.get(digits.length) ?? []), digits]);
+  }
+  for (const group of byLength.values()) {
+    if (group.length < 2) continue;
+    let voted = '';
+    for (let i = 0; i < group[0]!.length; i++) {
+      const counts = new Map<string, number>();
+      for (const digits of group) counts.set(digits[i]!, (counts.get(digits[i]!) ?? 0) + 1);
+      voted += [...counts.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+    }
+    if (checkCardNumber(voted) === null) return formatCardNumber(voted);
+  }
+  return null;
+}
+
+/** How many recent frames the vote looks at. */
+export const VOTE_FRAMES = 6;
+
 /** Same printed number in this many frames before it's used without a valid checksum. */
 export const UNVERIFIED_NUMBER_READS = 3;
 

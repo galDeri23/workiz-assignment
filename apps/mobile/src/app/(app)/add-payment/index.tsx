@@ -220,13 +220,13 @@ const styles = StyleSheet.create({
   amountBlock: { gap: spacing.xs, marginTop: spacing.md },
   amountLabel: { fontFamily: fonts.regular, fontSize: 17 },
   amountRow: { flexDirection: 'row', alignItems: 'center' },
-  // No lineHeight on these: an Android TextInput with a fixed lineHeight clips Poppins'
-  // tall glyphs and shrinks the digits. A fixed height and no font padding keep the
-  // "$" and the amount the same size and on one baseline.
+  // Android clips text to its line box. Poppins' "$" reaches above the capitals and
+  // below the baseline, so the sign gets a line as tall as the input and keeps the
+  // font padding; the input gets no lineHeight, which would clip and shrink digits.
   currency: {
     fontFamily: fonts.bold,
     fontSize: 44,
-    includeFontPadding: false,
+    lineHeight: 64,
     color: colors.text.primary,
   },
   amountInput: {

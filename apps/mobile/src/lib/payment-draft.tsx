@@ -2,6 +2,7 @@ import type { CardDetailsInput, CheckDetailsInput, Payment, PaymentMethod } from
 import * as Crypto from 'expo-crypto';
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
 import type { ScannedCard } from './ocr/card-parser';
+import type { ScannedCheck } from './ocr/check-parser';
 import type { TipChoice } from './tips';
 
 /**
@@ -49,6 +50,9 @@ interface DraftContextValue {
   /** Hand-off from the card scanner to the card form; the form takes it once. */
   scannedCard: ScannedCard | null;
   setScannedCard: (scan: ScannedCard | null) => void;
+  /** Hand-off from the live check scanner to the check screen; taken once. */
+  scannedCheck: ScannedCheck | null;
+  setScannedCheck: (scan: ScannedCheck | null) => void;
   /** Same customer and amount, new card: used after a decline. */
   startNewAttempt: () => void;
 }
@@ -58,6 +62,7 @@ const DraftContext = createContext<DraftContextValue | null>(null);
 export function PaymentDraftProvider({ children }: { children: ReactNode }) {
   const [draft, setDraft] = useState<PaymentDraft>(EMPTY);
   const [scannedCard, setScannedCard] = useState<ScannedCard | null>(null);
+  const [scannedCheck, setScannedCheck] = useState<ScannedCheck | null>(null);
 
   const update = useCallback<DraftContextValue['update']>((patch) => {
     setDraft((d) => ({ ...d, ...patch, attemptKey: null, result: null }));
@@ -91,8 +96,10 @@ export function PaymentDraftProvider({ children }: { children: ReactNode }) {
       startNewAttempt,
       scannedCard,
       setScannedCard,
+      scannedCheck,
+      setScannedCheck,
     }),
-    [draft, update, ensureAttemptKey, setResult, startNewAttempt, scannedCard],
+    [draft, update, ensureAttemptKey, setResult, startNewAttempt, scannedCard, scannedCheck],
   );
   return <DraftContext value={value}>{children}</DraftContext>;
 }

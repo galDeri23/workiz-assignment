@@ -130,3 +130,58 @@ export function isCompleteCheck(scan: ScannedCheck): scan is {
 } {
   return !!scan.routingNumber && !!scan.accountNumber && !!scan.checkNumber;
 }
+
+/** How many times each value was read for each field, across live camera frames. */
+export interface CheckTally {
+  routingNumber: Record<string, number>;
+  accountNumber: Record<string, number>;
+  checkNumber: Record<string, number>;
+}
+
+export const EMPTY_TALLY: CheckTally = { routingNumber: {}, accountNumber: {}, checkNumber: {} };
+
+/**
+ * Frames that must agree on a field before the live scanner trusts it. Only the
+ * routing number has a checksum, so agreement between frames is what keeps a
+ * misread account or check number out.
+ */
+export const CHECK_READS_NEEDED = 2;
+
+/** Adds one frame's reading to the tally. */
+export function tallyCheck(tally: CheckTally, scan: ScannedCheck): CheckTally {
+  const add = (counts: Record<string, number>, value: string | null) =>
+    value ? { ...counts, [value]: (counts[value] ?? 0) + 1 } : counts;
+  return {
+    routingNumber: add(tally.routingNumber, scan.routingNumber),
+    accountNumber: add(tally.accountNumber, scan.accountNumber),
+    checkNumber: add(tally.checkNumber, scan.checkNumber),
+  };
+}
+
+/** Each field's most-read value, once it was read at least `needed` times. */
+export function confirmedCheck(tally: CheckTally, needed = CHECK_READS_NEEDED): ScannedCheck {
+  const best = (counts: Record<string, number>) => {
+    const [value, reads] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+    return reads >= needed ? value : null;
+  };
+  return {
+    routingNumber: best(tally.routingNumber),
+    accountNumber: best(tally.accountNumber),
+    checkNumber: best(tally.checkNumber),
+  };
+}
+
+/**
+ * True when a frame shows a check's number line: a valid routing number, or a
+ * line with 15+ digits split into groups the way MICR prints them. Drives the
+ * scan frame colour (red → green).
+ */
+export function looksLikeCheck(blocks: readonly string[]): boolean {
+  if (parseCheckText(blocks).routingNumber) return true;
+  return blocks
+    .flatMap((b) => b.split('\n'))
+    .some((line) => {
+      const runs = digitRuns(line);
+      return runs.length >= 2 && runs.reduce((n, r) => n + r.digits.length, 0) >= 15;
+    });
+}

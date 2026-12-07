@@ -1,9 +1,9 @@
 import { CameraView } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { AlertCircle, ChevronLeft, CircleCheck, CircleX, ScanLine } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { formatCents } from '@/lib/format';
 import { isCompleteCheck, parseCheckText, type ScannedCheck } from '@/lib/ocr/check-parser';
 import { deleteImage } from '@/lib/ocr/files';
@@ -30,15 +30,26 @@ type Phase =
 /**
  * Check payments are scan-only (DECISIONS P5): the numbers come from the MICR line
  * and can't be typed. If anything is missing or invalid, the only way on is to rescan.
+ * The live camera (scan-check) is the default; Google's document scanner is a backup.
  */
 export default function CheckScreen() {
-  const { draft, update } = usePaymentDraft();
+  const { draft, update, scannedCheck, setScannedCheck } = usePaymentDraft();
+  const focused = useIsFocused();
   const ocr = useMemo(checkOcrService, []);
   const [phase, setPhase] = useState<Phase>(
     draft.check ? { kind: 'done', scan: draft.check } : { kind: 'idle' },
   );
 
-  const scan = async () => {
+  // Back from the live scanner: show what it read.
+  useEffect(() => {
+    if (!scannedCheck || !focused) return;
+    setPhase({ kind: 'done', scan: scannedCheck });
+    setScannedCheck(null);
+  }, [scannedCheck, focused, setScannedCheck]);
+
+  const scanLive = () => router.push('/add-payment/scan-check');
+
+  const scanWithDocumentScanner = async () => {
     const hasScanner = CameraView.isDocumentScannerAvailable;
     if (!hasScanner && ocr.kind !== 'mock') {
       setPhase({
@@ -78,6 +89,20 @@ export default function CheckScreen() {
     router.push('/add-payment/review');
   };
 
+  const documentScannerLink = (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => void scanWithDocumentScanner()}
+      hitSlop={8}
+      style={styles.link}
+      testID="check-document-scanner"
+    >
+      <Text color={colors.text.link} style={styles.center}>
+        Or use the document scanner
+      </Text>
+    </Pressable>
+  );
+
   const footer =
     phase.kind === 'done' ? (
       <View style={styles.actions}>
@@ -91,18 +116,22 @@ export default function CheckScreen() {
           title="Rescan"
           variant="outline"
           icon={<ScanLine size={sizes.iconSmall} color={colors.text.primary} strokeWidth={2} />}
-          onPress={() => void scan()}
+          onPress={scanLive}
           testID="check-rescan"
         />
+        {documentScannerLink}
       </View>
     ) : (
-      <Button
-        title="Scan check"
-        icon={<ScanLine size={sizes.iconSmall} color={colors.text.primary} strokeWidth={2} />}
-        onPress={() => void scan()}
-        loading={phase.kind === 'reading'}
-        testID="check-scan"
-      />
+      <View style={styles.actions}>
+        <Button
+          title="Scan check"
+          icon={<ScanLine size={sizes.iconSmall} color={colors.text.primary} strokeWidth={2} />}
+          onPress={scanLive}
+          loading={phase.kind === 'reading'}
+          testID="check-scan"
+        />
+        {documentScannerLink}
+      </View>
     );
 
   return (
@@ -169,8 +198,8 @@ function ScanIntro() {
         Scan the front of the check
       </Text>
       <Text color={colors.text.secondary} style={styles.center}>
-        Lay it flat in good light. The numbers along the bottom edge are read automatically; they
-        can't be typed in.
+        Lay it flat in good light and fit it inside the frame. The numbers along the bottom edge are
+        read automatically; they can't be typed in.
       </Text>
     </View>
   );
@@ -239,6 +268,7 @@ function Field({
 const styles = StyleSheet.create({
   summary: { flexDirection: 'row', justifyContent: 'space-between' },
   actions: { gap: spacing.md },
+  link: { paddingVertical: spacing.xs },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
   introWrap: { gap: spacing.md, paddingTop: spacing.lg },

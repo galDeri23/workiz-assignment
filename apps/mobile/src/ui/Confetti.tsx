@@ -9,9 +9,15 @@ const PALETTE = [
   colors.dot.orange,
   colors.dot.purple,
 ];
-const COUNT = 36;
+const COUNT = 42;
+/** Long and slow on purpose: a gentle drift in the background, not a blast. */
+const DURATION_MS = 4200;
 
-/** A short confetti burst, used when the daily goal is reached. Re-runs when `burstKey` changes. */
+/**
+ * Gentle confetti that drifts down the whole screen and sways side to side, for a
+ * successful payment or the daily goal. Touches pass through. Re-runs when
+ * `burstKey` changes.
+ */
 export function Confetti({ burstKey }: { burstKey: number }) {
   const { width, height } = useWindowDimensions();
   const t = useRef(new Animated.Value(0)).current;
@@ -20,10 +26,13 @@ export function Confetti({ burstKey }: { burstKey: number }) {
     () =>
       Array.from({ length: COUNT }, (_, i) => ({
         x: Math.random() * width,
-        drift: (Math.random() - 0.5) * 120,
-        delay: Math.random() * 0.25,
-        size: 6 + Math.random() * 6,
-        spin: (Math.random() > 0.5 ? 1 : -1) * (360 + Math.random() * 360),
+        drift: (Math.random() - 0.5) * 80,
+        sway: 12 + Math.random() * 18,
+        // Staggered starts keep it falling for a while instead of one wave.
+        delay: Math.random() * 0.45,
+        size: 6 + Math.random() * 5,
+        opacity: 0.55 + Math.random() * 0.35,
+        spin: (Math.random() > 0.5 ? 1 : -1) * (180 + Math.random() * 360),
         color: PALETTE[i % PALETTE.length]!,
       })),
     // burstKey is a dependency on purpose: a new random layout per burst.
@@ -35,8 +44,8 @@ export function Confetti({ burstKey }: { burstKey: number }) {
     t.setValue(0);
     Animated.timing(t, {
       toValue: 1,
-      duration: 1800,
-      easing: Easing.out(Easing.quad),
+      duration: DURATION_MS,
+      easing: Easing.linear,
       useNativeDriver: true,
     }).start();
   }, [burstKey, t]);
@@ -62,24 +71,34 @@ export function Confetti({ burstKey }: { burstKey: number }) {
               height: p.size * 0.5,
               borderRadius: 1,
               backgroundColor: p.color,
-              opacity: progress.interpolate({ inputRange: [0, 0.8, 1], outputRange: [1, 1, 0] }),
+              opacity: progress.interpolate({
+                inputRange: [0, 0.05, 0.75, 1],
+                outputRange: [0, p.opacity, p.opacity, 0],
+              }),
               transform: [
                 {
                   translateY: progress.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0, height * 0.7],
+                    outputRange: [0, height + 40],
                   }),
                 },
                 {
                   translateX: progress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0, p.drift],
+                    inputRange: [0, 0.25, 0.5, 0.75, 1],
+                    outputRange: [0, p.sway, p.drift / 2, p.drift / 2 - p.sway, p.drift],
                   }),
                 },
                 {
                   rotate: progress.interpolate({
                     inputRange: [0, 1],
                     outputRange: ['0deg', `${p.spin}deg`],
+                  }),
+                },
+                // Flutter: the piece flips as it falls, like paper.
+                {
+                  rotateX: progress.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: ['0deg', `${Math.abs(p.spin) * 2}deg`],
                   }),
                 },
               ],

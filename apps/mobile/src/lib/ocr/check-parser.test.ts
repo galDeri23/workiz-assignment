@@ -1,6 +1,13 @@
 import { checkRoutingNumber } from '@workiz/shared';
 import { describe, expect, it } from 'vitest';
-import { isCompleteCheck, parseCheckText } from './check-parser';
+import {
+  confirmedCheck,
+  EMPTY_TALLY,
+  isCompleteCheck,
+  looksLikeCheck,
+  parseCheckText,
+  tallyCheck,
+} from './check-parser';
 
 // Real routing numbers (valid ABA checksums).
 const CHASE = '021000021';
@@ -120,5 +127,43 @@ describe('isCompleteCheck', () => {
     expect(isCompleteCheck({ routingNumber: CHASE, accountNumber: null, checkNumber: '1' })).toBe(
       false,
     );
+  });
+});
+
+describe('tallyCheck / confirmedCheck', () => {
+  const read = (
+    routingNumber: string | null,
+    accountNumber: string | null,
+    checkNumber: string | null,
+  ) => ({
+    routingNumber,
+    accountNumber,
+    checkNumber,
+  });
+
+  it('trusts a field only after two frames agree', () => {
+    const once = tallyCheck(EMPTY_TALLY, read(CHASE, '1234567890', '1052'));
+    expect(confirmedCheck(once)).toEqual(read(null, null, null));
+    const twice = tallyCheck(once, read(CHASE, '1234567890', '1052'));
+    expect(confirmedCheck(twice)).toEqual(read(CHASE, '1234567890', '1052'));
+  });
+
+  it('picks the value most frames read and ignores fields a frame missed', () => {
+    let tally = EMPTY_TALLY;
+    tally = tallyCheck(tally, read(CHASE, '1234567890', null));
+    tally = tallyCheck(tally, read(CHASE, '1234567800', '1052'));
+    tally = tallyCheck(tally, read(null, '1234567890', '1052'));
+    expect(confirmedCheck(tally)).toEqual(read(CHASE, '1234567890', '1052'));
+  });
+});
+
+describe('looksLikeCheck', () => {
+  it('is true for a MICR line, even before the routing number reads cleanly', () => {
+    expect(looksLikeCheck([`|:${CHASE}|: 1234567890" 1052`])).toBe(true);
+    expect(looksLikeCheck(['|:021000O2|: 1234567890" 1052'])).toBe(true);
+  });
+  it('is false for other text', () => {
+    expect(looksLikeCheck(['PAY TO THE ORDER OF', 'DOLLARS', '1052'])).toBe(false);
+    expect(looksLikeCheck([])).toBe(false);
   });
 });

@@ -7,6 +7,9 @@ import {
   findExpiry,
   isScanComplete,
   isUsableExpiry,
+  liveCardDigits,
+  voteCardNumber,
+  looksLikeCard,
   mergeScans,
   parseCardText,
 } from './card-parser';
@@ -178,5 +181,50 @@ describe('findPrintedCardNumber', () => {
   it('ignores phone numbers, dates and short groups', () => {
     expect(findPrintedCardNumber(['123 - 123456/78', '01/25', '1-800-555-0199'])).toBeNull();
     expect(findPrintedCardNumber(['4580 4321 3678'])).toBeNull();
+  });
+});
+
+describe('liveCardDigits', () => {
+  it('shows the digit groups as printed, valid or not', () => {
+    expect(liveCardDigits(['leumi', '4580 4321 3678 1234', 'GOOD THRU 01/22'])).toBe(
+      '4580 4321 3678 1234',
+    );
+  });
+  it('shows a partial read', () => {
+    expect(liveCardDigits(['4580 4321 36?8'])).toBe('4580 4321');
+  });
+  it('ignores short numbers and words', () => {
+    expect(liveCardDigits(['VISA PLATINUM', '01/22', '12 34'])).toBeNull();
+  });
+});
+
+describe('looksLikeCard', () => {
+  it('is true for a card number, valid or not', () => {
+    expect(looksLikeCard(['4242 4242 4242 4242'])).toBe(true);
+    expect(looksLikeCard(['4580 4321 3678 1234'])).toBe(true);
+  });
+  it('is true for an expiry date or 8+ grouped digits', () => {
+    expect(looksLikeCard(['VALID THRU 08/30'])).toBe(true);
+    expect(looksLikeCard(['4580 4321'])).toBe(true);
+  });
+  it('is false for a name or unrelated text alone', () => {
+    expect(looksLikeCard(['ISRAEL ISRAELI'])).toBe(false);
+    expect(looksLikeCard(['google.com/search', 'Gmail YouTube'])).toBe(false);
+    expect(looksLikeCard([])).toBe(false);
+  });
+});
+
+describe('voteCardNumber', () => {
+  it('fixes a different misread digit in each frame', () => {
+    // 4242 4242 4242 4242 with one wrong digit per frame.
+    const reads = ['4242 4242 4842 4242', '4242 4242 4242 4212', '4248 4242 4242 4242'];
+    expect(voteCardNumber(reads)).toBe('4242 4242 4242 4242');
+  });
+  it('needs at least two frames of the same length', () => {
+    expect(voteCardNumber(['4242 4242 4242 4242'])).toBeNull();
+    expect(voteCardNumber(['4242 4242 4242 4242', '3714 496353 98431'])).toBeNull();
+  });
+  it('returns nothing when the vote fails Luhn', () => {
+    expect(voteCardNumber(['4580 4321 3678 1234', '4580 4321 3678 1234'])).toBeNull();
   });
 });
