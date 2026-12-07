@@ -1,4 +1,12 @@
-import { INSIGHTS_DAYS, type Insights, type Payment, type StatsResponse } from '@workiz/shared';
+import {
+  cardFeeCents,
+  DAY_CURVE_MIN_DAYS,
+  INSIGHTS_DAYS,
+  type Insights,
+  type Payment,
+  type StatsResponse,
+  type Unpaid,
+} from '@workiz/shared';
 import { DateTime } from 'luxon';
 import type { PaymentsRepo } from './payments-repo';
 
@@ -75,7 +83,57 @@ export async function computeStats(
     successRate: inLast7.length === 0 ? null : okLast7.length / inLast7.length,
     recent,
     insights: computeInsights(ok, okLast7, windowStart, timeZone),
+    unpaid: findUnpaid(all),
+    fees: computeFees(okLast7),
   };
+}
+
+const UNPAID_MAX_ITEMS = 10;
+
+/**
+ * Declines nobody followed up on: per customer, the latest failed attempt, kept only if
+ * no paid payment from that customer came after it.
+ */
+export function findUnpaid(payments: Payment[]): StatsResponse['unpaid'] {
+  const byCustomer = new Map<string, { lastFailed: Payment | null; lastPaidAt: number }>();
+  for (const p of payments) {
+    const key = p.customerName.trim().replace(/\s+/g, ' ').toLowerCase();
+    const c = byCustomer.get(key) ?? { lastFailed: null, lastPaidAt: -Infinity };
+    const at = Date.parse(p.createdAt);
+    if (p.status === 'succeeded') c.lastPaidAt = Math.max(c.lastPaidAt, at);
+    else if (!c.lastFailed || at > Date.parse(c.lastFailed.createdAt)) c.lastFailed = p;
+    byCustomer.set(key, c);
+  }
+
+  const items: Unpaid[] = [];
+  for (const { lastFailed: f, lastPaidAt } of byCustomer.values()) {
+    if (!f || Date.parse(f.createdAt) < lastPaidAt) continue;
+    items.push({
+      paymentId: f.id,
+      customerName: f.customerName,
+      amountCents: f.amountCents,
+      method: f.method,
+      ...(f.failureReason ? { failureReason: f.failureReason } : {}),
+      failedAt: f.createdAt,
+    });
+  }
+  items.sort((a, b) => Date.parse(b.failedAt) - Date.parse(a.failedAt));
+  return {
+    totalCents: items.reduce((s, i) => s + i.amountCents, 0),
+    items: items.slice(0, UNPAID_MAX_ITEMS),
+  };
+}
+
+function computeFees(paid: Payment[]): StatsResponse['fees'] {
+  let gross = 0;
+  let cardFeesCents = 0;
+  let checkSavedCents = 0;
+  for (const p of paid) {
+    gross += p.amountCents;
+    if (p.method === 'card') cardFeesCents += cardFeeCents(p.amountCents);
+    else checkSavedCents += cardFeeCents(p.amountCents);
+  }
+  return { cardFeesCents, checkSavedCents, netCents: gross - cardFeesCents };
 }
 
 /** Streak, 4-week heatmap, best day, busy hours, top customers and ticket sizes. */
@@ -88,6 +146,8 @@ function computeInsights(
   const byDay = new Map<string, { collectedCents: number; count: number }>();
   const hourly = Array.from({ length: 24 }, () => 0);
   const byCustomer = new Map<string, { name: string; collectedCents: number; count: number }>();
+  const todayDate = windowStart.plus({ days: INSIGHTS_DAYS - 1 }).toISODate();
+  const pastDayHours = new Map<string, number[]>();
 
   for (const p of ok) {
     const at = DateTime.fromISO(p.createdAt, { zone: timeZone });
@@ -97,6 +157,11 @@ function computeInsights(
     day.count++;
     byDay.set(date, day);
     hourly[at.hour]!++;
+    if (date !== todayDate) {
+      const hours = pastDayHours.get(date) ?? Array.from({ length: 24 }, () => 0);
+      hours[at.hour]! += p.amountCents;
+      pastDayHours.set(date, hours);
+    }
     // Same customer typed with different case or spacing counts once. The list is
     // newest first, so the name shown is the latest spelling.
     const key = p.customerName.trim().toLowerCase();
@@ -137,6 +202,7 @@ function computeInsights(
   );
 
   return {
+    dayCurve: dayCurve([...pastDayHours.values()]),
     streakDays,
     streakIncludesToday,
     heatmap,
@@ -150,4 +216,22 @@ function computeInsights(
       createdAt: largest.createdAt,
     },
   };
+}
+
+/**
+ * The typical shape of a day: for each hour, the share of the day's total collected by
+ * the end of it. Each day counts equally, so one big day doesn't set the shape.
+ */
+function dayCurve(days: number[][]): number[] | null {
+  if (days.length < DAY_CURVE_MIN_DAYS) return null;
+  const curve = Array.from({ length: 24 }, () => 0);
+  for (const hours of days) {
+    const total = hours.reduce((s, c) => s + c, 0);
+    let running = 0;
+    hours.forEach((c, h) => {
+      running += c;
+      curve[h]! += running / total / days.length;
+    });
+  }
+  return curve.map((v) => Math.min(1, Math.round(v * 1000) / 1000));
 }

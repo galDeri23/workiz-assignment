@@ -1,5 +1,5 @@
 import { CustomerNameSchema, parseAmount } from '@workiz/shared';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   Banknote,
   ChevronRight,
@@ -12,10 +12,11 @@ import {
 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
+import { useCustomers } from '@/lib/api/queries';
 import { sanitizeAmountInput } from '@/lib/payment-flow';
 import { usePaymentDraft } from '@/lib/payment-draft';
 import { colors, fonts, spacing } from '@/theme';
-import { AppHeader, Button, FormScreen, lightHeaderIcon, Screen, Text, TextField } from '@/ui';
+import { AppHeader, Button, CustomerPicker, FormScreen, lightHeaderIcon, Screen, Text } from '@/ui';
 
 type Next = 'scan' | 'manual' | 'check';
 
@@ -25,10 +26,19 @@ type Next = 'scan' | 'manual' | 'check';
  */
 export default function CollectPaymentScreen() {
   const { draft, update } = usePaymentDraft();
+  // Retry from Home's "left on the table" opens with the declined payment filled in.
+  const prefill = useLocalSearchParams<{ amount?: string; customer?: string }>();
+  const prefillCents = Number(prefill.amount);
   const [amount, setAmount] = useState(
-    draft.amountCents ? (draft.amountCents / 100).toFixed(2) : '',
+    draft.amountCents
+      ? (draft.amountCents / 100).toFixed(2)
+      : prefillCents > 0
+        ? (prefillCents / 100).toFixed(2)
+        : '',
   );
-  const [customer, setCustomer] = useState(draft.customerName);
+  const [customer, setCustomer] = useState(draft.customerName || (prefill.customer ?? ''));
+  // Returning customers to pick from; the field still works if this fails.
+  const { data: customers } = useCustomers();
   const [errors, setErrors] = useState<{ amount?: string; customer?: string }>({});
   const amountRef = useRef<TextInputInstance>(null);
   const customerRef = useRef<TextInputInstance>(null);
@@ -110,19 +120,14 @@ export default function CollectPaymentScreen() {
           )}
         </View>
 
-        <TextField
-          ref={customerRef}
-          testID="customer-input"
-          label="Customer name"
-          placeholder="e.g. Dana Levi"
+        <CustomerPicker
+          inputRef={customerRef}
           value={customer}
-          onChangeText={(t) => {
+          onChange={(t) => {
             setCustomer(t);
             if (errors.customer) setErrors((e) => ({ ...e, customer: undefined }));
           }}
-          autoCapitalize="words"
-          autoComplete="name"
-          returnKeyType="done"
+          customers={customers ?? []}
           error={errors.customer}
         />
 

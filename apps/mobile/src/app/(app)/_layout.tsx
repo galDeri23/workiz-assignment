@@ -1,5 +1,5 @@
-import { router, Stack } from 'expo-router';
-import { BarChart3, Home } from 'lucide-react-native';
+import { router, Stack, usePathname } from 'expo-router';
+import { CirclePlus, House, ReceiptText, Sparkles } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { useAuth } from '@/lib/auth/AuthProvider';
 import { DrawerContext } from '@/lib/drawer';
@@ -10,7 +10,8 @@ export default function AppLayout() {
   const { signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const ctx = useMemo(() => ({ openDrawer: () => setOpen(true) }), []);
-  const go = (href: '/' | '/payments') => () => {
+  const pathname = usePathname();
+  const go = (href: '/' | '/payments' | '/assistant') => () => {
     setOpen(false);
     router.navigate(href);
   };
@@ -28,9 +29,30 @@ export default function AppLayout() {
         onClose={() => setOpen(false)}
         name="Tech"
         subtitle="Workiz Payments"
+        // Same names and icons as the tab bar, plus the payment flow.
         items={[
-          { label: 'Home', icon: Home, onPress: go('/') },
-          { label: 'Reports', icon: BarChart3, onPress: go('/payments') },
+          { label: 'Home', icon: House, onPress: go('/'), active: pathname === '/' },
+          {
+            label: 'Collect payment',
+            icon: CirclePlus,
+            onPress: () => {
+              setOpen(false);
+              router.push('/add-payment');
+            },
+            active: pathname.startsWith('/add-payment'),
+          },
+          {
+            label: 'Ask Workiz',
+            icon: Sparkles,
+            onPress: go('/assistant'),
+            active: pathname === '/assistant',
+          },
+          {
+            label: 'Payments',
+            icon: ReceiptText,
+            onPress: go('/payments'),
+            active: pathname === '/payments',
+          },
         ]}
         onLogout={() => {
           setOpen(false);

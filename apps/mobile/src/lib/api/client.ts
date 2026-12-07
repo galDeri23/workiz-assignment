@@ -26,6 +26,8 @@ interface RequestOptions {
   headers?: Record<string, string>;
   query?: Record<string, string | number | undefined>;
   signal?: AbortSignal;
+  /** Overrides REQUEST_TIMEOUT_MS, for slow endpoints such as the assistant. */
+  timeoutMs?: number;
 }
 
 type UnauthorizedListener = () => void;
@@ -36,6 +38,22 @@ export function setUnauthorizedListener(listener: UnauthorizedListener | null) {
   onUnauthorized = listener;
 }
 
+/** For requests made outside apiRequest (streaming): a 401 signs out the same way. */
+export function reportUnauthorized() {
+  onUnauthorized?.();
+}
+
+/** Turns an error response body into the same ApiRequestError apiRequest throws. */
+export function errorFromResponse(status: number, data: unknown): ApiRequestError {
+  const parsed = ApiErrorSchema.safeParse(data);
+  return new ApiRequestError(
+    status,
+    parsed.success ? parsed.data.error.code : 'http_error',
+    parsed.success ? parsed.data.error.message : `Request failed (${status})`,
+    parsed.success ? parsed.data.error.fields : undefined,
+  );
+}
+
 export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const url = new URL(API_URL + path);
   for (const [k, v] of Object.entries(opts.query ?? {})) {
@@ -43,7 +61,7 @@ export async function apiRequest<T>(path: string, opts: RequestOptions = {}): Pr
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), opts.timeoutMs ?? REQUEST_TIMEOUT_MS);
   opts.signal?.addEventListener('abort', () => controller.abort());
 
   let res: Response;

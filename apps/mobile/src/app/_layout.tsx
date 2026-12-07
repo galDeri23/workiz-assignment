@@ -10,6 +10,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { DefaultTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { AuthProvider, useAuth } from '@/lib/auth/AuthProvider';
 import { queryClient } from '@/lib/query-client';
 import { colors } from '@/theme';
@@ -63,12 +64,14 @@ function LaunchGate() {
 
 export default function RootLayout() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ThemeProvider value={navigationTheme}>
-        <AuthProvider>
-          <LaunchGate />
-        </AuthProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <KeyboardProvider>
+      <QueryClientProvider client={queryClient}>
+        <ThemeProvider value={navigationTheme}>
+          <AuthProvider>
+            <LaunchGate />
+          </AuthProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    </KeyboardProvider>
   );
 }

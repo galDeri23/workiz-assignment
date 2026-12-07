@@ -3,8 +3,10 @@ import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { resolveDeps, type AppDeps } from './deps';
 import { HttpError, registerErrorHandling } from './errors';
+import { assistantRoutes } from './routes/assistant';
 import { authRoutes } from './routes/auth';
 import { healthRoutes } from './routes/health';
+import { customerRoutes } from './routes/customers';
 import { paymentRoutes } from './routes/payments';
 import { statsRoutes } from './routes/stats';
 
@@ -51,6 +53,8 @@ export async function buildApp(input: AppDeps) {
     });
     paymentRoutes(secured, deps);
     statsRoutes(secured, deps);
+    customerRoutes(secured, deps);
+    assistantRoutes(secured, deps);
   });
 
   return app;

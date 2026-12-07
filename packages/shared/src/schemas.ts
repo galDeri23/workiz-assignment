@@ -241,8 +241,37 @@ const InsightsSchema = z.object({
   largestPayment: z
     .object({ amountCents: z.number().int(), customerName: z.string(), createdAt: z.string() })
     .nullable(),
+  /**
+   * How a typical day fills up: share (0–1) of a day's total collected by the end of each
+   * local hour, from the days before today. Null with fewer than DAY_CURVE_MIN_DAYS days.
+   */
+  dayCurve: z.array(z.number().min(0).max(1)).length(24).nullable(),
 });
 export type Insights = z.infer<typeof InsightsSchema>;
+
+/** Fewest past days with payments before the typical-day curve is trusted. */
+export const DAY_CURVE_MIN_DAYS = 5;
+
+/**
+ * Estimated card processing fee: a typical US card-present rate. Checks cost nothing.
+ * Shown as an estimate; the real rate depends on the merchant's plan.
+ */
+export const CARD_FEE = { rate: 0.029, fixedCents: 30 } as const;
+
+export function cardFeeCents(amountCents: number): number {
+  return Math.round(amountCents * CARD_FEE.rate) + CARD_FEE.fixedCents;
+}
+
+const UnpaidSchema = z.object({
+  /** The latest failed attempt. */
+  paymentId: z.string(),
+  customerName: z.string(),
+  amountCents: z.number().int(),
+  method: z.enum(PAYMENT_METHODS),
+  failureReason: z.string().optional(),
+  failedAt: z.iso.datetime(),
+});
+export type Unpaid = z.infer<typeof UnpaidSchema>;
 
 export const StatsResponseSchema = z.object({
   timeZone: z.string(),
@@ -259,8 +288,72 @@ export const StatsResponseSchema = z.object({
   successRate: z.number().min(0).max(1).nullable(),
   recent: z.array(PaymentSchema),
   insights: InsightsSchema,
+  /**
+   * Declined payments not yet made up for: no later paid payment from the same customer.
+   * Over the insights window, newest first, one per customer.
+   */
+  unpaid: z.object({
+    totalCents: z.number().int(),
+    items: z.array(UnpaidSchema),
+  }),
+  /** Last 7 days: estimated card fees (CARD_FEE), what checks saved, and the take-home. */
+  fees: z.object({
+    cardFeesCents: z.number().int(),
+    checkSavedCents: z.number().int(),
+    netCents: z.number().int(),
+  }),
 });
 export type StatsResponse = z.infer<typeof StatsResponseSchema>;
+
+// ---------- API: assistant chat ----------
+
+export const CHAT_MESSAGE_MAX_CHARS = 1000;
+export const CHAT_HISTORY_MAX = 20;
+
+export const ChatMessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CHAT_MESSAGE_MAX_CHARS * 4),
+});
+export type ChatMessage = z.infer<typeof ChatMessageSchema>;
+
+/** POST /assistant/chat: the conversation so far, last message from the user. */
+export const ChatRequestSchema = z
+  .object({
+    messages: z.array(ChatMessageSchema).min(1).max(CHAT_HISTORY_MAX),
+    /** IANA zone, so "today" and "last month" are the technician's. */
+    tz: z.string().optional(),
+  })
+  .refine((r) => r.messages.at(-1)?.role === 'user', {
+    error: 'The last message must be from the user',
+    path: ['messages'],
+  })
+  .refine((r) => (r.messages.at(-1)?.content.length ?? 0) <= CHAT_MESSAGE_MAX_CHARS, {
+    error: `Keep the question under ${CHAT_MESSAGE_MAX_CHARS} characters`,
+    path: ['messages'],
+  });
+export type ChatRequest = z.infer<typeof ChatRequestSchema>;
+
+export const ChatResponseSchema = z.object({ reply: z.string() });
+export type ChatResponse = z.infer<typeof ChatResponseSchema>;
+
+/** Longest voice message, in seconds; the app stops recording here. */
+export const VOICE_MAX_SECONDS = 60;
+export const AUDIO_FORMATS = ['m4a', 'mp4', 'webm', 'wav', 'mp3'] as const;
+
+/** POST /assistant/transcribe: a recorded question, base64-encoded. */
+export const TranscribeRequestSchema = z.object({
+  // 60 s of 64 kbit/s AAC is ~480 KB, ~640 K base64 characters; leave headroom.
+  audio: z.base64().min(1).max(2_000_000),
+  format: z.enum(AUDIO_FORMATS),
+});
+export type TranscribeRequest = z.infer<typeof TranscribeRequestSchema>;
+
+export const TranscribeResponseSchema = z.object({ text: z.string() });
+export type TranscribeResponse = z.infer<typeof TranscribeResponseSchema>;
 
 /** Error body for every non-2xx response. */
 export const ApiErrorSchema = z.object({
@@ -282,3 +375,31 @@ export function issuesToFieldErrors(error: z.ZodError): Record<string, string> {
   }
   return out;
 }
+
+// ---------- Customers ----------
+
+/** Someone who has paid before, for "pick an existing customer" in Collect payment. */
+export const CustomerSchema = z.object({
+  name: z.string(),
+  /** Paid payments only. */
+  payments: z.number().int(),
+  collectedCents: z.number().int(),
+  /** The latest payment of any status. */
+  lastSeenAt: z.iso.datetime(),
+  /** The latest paid payment; null if none went through. */
+  lastPaid: z
+    .object({
+      amountCents: z.number().int(),
+      method: z.enum(PAYMENT_METHODS),
+      /** Card brand + last 4, or "Check". */
+      label: z.string(),
+    })
+    .nullable(),
+});
+export type Customer = z.infer<typeof CustomerSchema>;
+
+export const CustomersResponseSchema = z.object({
+  /** Most recent first; one entry per name (case and spacing ignored). */
+  items: z.array(CustomerSchema),
+});
+export type CustomersResponse = z.infer<typeof CustomersResponseSchema>;

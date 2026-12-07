@@ -139,4 +139,75 @@ describe('GET /stats', () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it('lists declines nobody made up for, one per customer', async () => {
+    const repo = new PaymentsRepo(redis);
+    const failed = { status: 'failed' as const, failureReason: 'Card declined' };
+    // Dana: declined, then paid → made up for.
+    await repo.save(fakePayment('2026-12-01T10:00:00Z', { customerName: 'Dana', ...failed }));
+    await repo.save(fakePayment('2026-12-01T11:00:00Z', { customerName: 'dana ' }));
+    // Ben: paid, then declined twice → the latest decline counts once.
+    await repo.save(fakePayment('2026-12-02T10:00:00Z', { customerName: 'Ben' }));
+    await repo.save(
+      fakePayment('2026-12-03T10:00:00Z', { customerName: 'Ben', amountCents: 5000, ...failed }),
+    );
+    await repo.save(
+      fakePayment('2026-12-04T10:00:00Z', { customerName: 'Ben', amountCents: 7000, ...failed }),
+    );
+    // Avi: declined yesterday, nothing since.
+    await repo.save(
+      fakePayment('2026-12-05T10:00:00Z', {
+        customerName: 'Avi',
+        amountCents: 2500,
+        method: 'check',
+        card: undefined,
+        status: 'failed',
+      }),
+    );
+    // Outside the 4-week window.
+    await repo.save(fakePayment('2026-10-01T10:00:00Z', { customerName: 'Old', ...failed }));
+
+    const { unpaid } = await stats();
+    expect(unpaid.totalCents).toBe(9500);
+    expect(unpaid.items.map((i) => [i.customerName, i.amountCents])).toEqual([
+      ['Avi', 2500],
+      ['Ben', 7000],
+    ]);
+    expect(unpaid.items[1]).toMatchObject({ method: 'card', failureReason: 'Card declined' });
+    expect(unpaid.items[0]!.failureReason).toBeUndefined();
+  });
+
+  it('estimates card fees and the take-home over the last 7 days', async () => {
+    const repo = new PaymentsRepo(redis);
+    await repo.save(fakePayment('2026-12-01T10:00:00Z', { amountCents: 10000 })); // fee 290 + 30
+    await repo.save(
+      fakePayment('2026-12-02T10:00:00Z', { amountCents: 20000, method: 'check', card: undefined }),
+    ); // would have been 580 + 30
+    await repo.save(fakePayment('2026-12-03T10:00:00Z', { amountCents: 50000, status: 'failed' }));
+    const { fees } = await stats();
+    expect(fees).toEqual({ cardFeesCents: 320, checkSavedCents: 610, netCents: 29680 });
+  });
+
+  it('learns how a typical day fills up from past days only', async () => {
+    const repo = new PaymentsRepo(redis);
+    // Five past days: a quarter by 10:00 local, the rest by 16:00 (UTC+2).
+    for (const day of ['01', '02', '03', '04', '05']) {
+      await repo.save(fakePayment(`2026-12-${day}T08:30:00Z`, { amountCents: 1000 }));
+      await repo.save(fakePayment(`2026-12-${day}T14:30:00Z`, { amountCents: 3000 }));
+    }
+    await repo.save(fakePayment('2026-12-06T05:00:00Z', { amountCents: 99999 })); // today: ignored
+    const curve = (await stats()).insights.dayCurve!;
+    expect(curve).toHaveLength(24);
+    expect(curve[9]).toBe(0);
+    expect(curve[10]).toBe(0.25);
+    expect(curve[15]).toBe(0.25);
+    expect(curve[16]).toBe(1);
+    expect(curve[23]).toBe(1);
+  });
+
+  it('has no typical day with too little history', async () => {
+    const repo = new PaymentsRepo(redis);
+    await repo.save(fakePayment('2026-12-05T10:00:00Z'));
+    expect((await stats()).insights.dayCurve).toBeNull();
+  });
 });

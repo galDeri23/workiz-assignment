@@ -5,7 +5,10 @@ import {
   dayLabel,
   heatLevel,
   hourLabel,
+  jobsToGo,
+  outlookText,
   peakWindow,
+  shareAt,
   todayPace,
   visibleHours,
 } from './insights';
@@ -84,6 +87,7 @@ describe('todayPace', () => {
     const pace = todayPace(50000, 100000, at(12))!;
     expect(pace.projectedCents).toBe(125000);
     expect(pace.goalAt).toEqual(at(16));
+    expect(pace.basis).toBe('workday');
   });
 
   it('has no goal time when the goal is out of reach today', () => {
@@ -95,5 +99,76 @@ describe('todayPace', () => {
     expect(todayPace(5000, 100000, at(8, 10))).toBeNull();
     expect(todayPace(5000, 100000, at(19))).toBeNull();
     expect(todayPace(100000, 100000, at(12))).toBeNull();
+  });
+});
+
+describe('todayPace from a typical day', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 6, h, m);
+  // A quarter of the day is usually in by 10:00, half by 13:00, all of it by 17:00.
+  const curve = Array.from({ length: 24 }, (_, h) =>
+    h < 9 ? 0 : h < 12 ? 0.25 : h < 16 ? 0.5 : 1,
+  );
+
+  it('reads the curve between hours', () => {
+    expect(shareAt(curve, at(9, 0))).toBe(0);
+    expect(shareAt(curve, at(9, 30))).toBeCloseTo(0.125);
+    expect(shareAt(curve, at(11, 0))).toBe(0.25);
+  });
+
+  it('scales today by how much of a usual day is in by now', () => {
+    // $300 by 11:00, when a quarter is usually in → on pace for $1,200.
+    const pace = todayPace(30000, 100000, at(11), curve)!;
+    expect(pace).toMatchObject({ projectedCents: 120000, basis: 'history' });
+    // $1,000 needs 5/6 of the day: between 16:00 (½) and 17:00 (all).
+    expect(pace.goalAt!.getHours()).toBe(16);
+    expect(pace.goalAt!.getMinutes()).toBe(40);
+  });
+
+  it('has no goal time when the day ends short', () => {
+    expect(todayPace(10000, 100000, at(11), curve)!.goalAt).toBeNull();
+  });
+
+  it('waits until enough of a usual day is in, and stops once the day is done', () => {
+    expect(todayPace(5000, 100000, at(9, 10), curve)).toBeNull();
+    expect(todayPace(5000, 100000, at(18), curve)).toBeNull();
+  });
+});
+
+describe('jobsToGo', () => {
+  it('rounds up to whole jobs', () => {
+    expect(jobsToGo(25000, 10000)).toBe(3);
+    expect(jobsToGo(20000, 10000)).toBe(2);
+  });
+
+  it('is null with nothing left or no average', () => {
+    expect(jobsToGo(0, 10000)).toBeNull();
+    expect(jobsToGo(5000, null)).toBeNull();
+  });
+});
+
+describe('outlookText', () => {
+  const at = (h: number, m = 0) => new Date(2026, 11, 6, h, m);
+  const day = (collectedCents: number, averageTicketCents: number | null = 40000) => ({
+    today: { collectedCents, count: 1, previousCollectedCents: 0 },
+    dailyGoalCents: 150000,
+    insights: { dayCurve: null, averageTicketCents } as never,
+  });
+
+  it('celebrates a reached goal', () => {
+    expect(outlookText(day(150000), at(12))).toBe('Daily goal reached');
+  });
+
+  it('says when the goal lands at this pace', () => {
+    // $1,000 by 13:00 = $200/h → the last $500 by 15:30.
+    expect(outlookText(day(100000), at(13))).toBe('Goal by 3:30 PM at this pace');
+  });
+
+  it('projects the day and counts the jobs still needed', () => {
+    expect(outlookText(day(30000), at(13))).toBe('On pace for $600.00 · ~3 more jobs to the goal');
+  });
+
+  it('falls back to what is left, outside working hours', () => {
+    expect(outlookText(day(30000), at(20))).toBe('$1,200.00 to go · ~3 more jobs at your average');
+    expect(outlookText(day(0, null), at(20))).toBe('$1,500.00 to go');
   });
 });

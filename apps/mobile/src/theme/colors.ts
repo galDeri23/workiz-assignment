@@ -1,6 +1,6 @@
 /** Pixel-sampled from the Workiz app (DESIGN_SYSTEM §2). Never hard-code hex values in components. */
 export const colors = {
-  brand: { yellow: '#F9D400', yellowPressed: '#D9B400' },
+  brand: { yellow: '#F9D400', yellowPressed: '#D9B400', yellowTint: '#FDF1B3' },
   header: { bg: '#3B4B52' },
   bg: { page: '#F3F6F7', card: '#FFFFFF', muted: '#DEE2E3', segment: '#EEEEEF' },
   text: {
@@ -20,6 +20,10 @@ export const colors = {
     purple: '#D574E4',
     yellow: '#F9D400',
   },
+  /** The "DONE" cover on a just-paid card: soft green, see-through a little. */
+  done: { bg: 'rgba(221, 247, 233, 0.94)', fg: '#1E9E5A' },
+  /** Confetti: deep, saturated so it reads over white cards and the slate header. */
+  confetti: ['#F9D400', '#1FB866', '#2F7FE0', '#F28C00', '#B54CD1', '#E8452C'],
   /** Heatmap shades, none → busiest: grey, then Workiz yellow getting deeper. */
   heat: ['#EEEEEF', '#FDF1B3', '#FBE479', '#F9D400', '#D9B400'],
   pill: {

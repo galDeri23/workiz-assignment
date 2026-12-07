@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type {
+  CustomersResponse,
   ListPaymentsResponse,
   PaymentMethod,
   PaymentStatus,
@@ -21,7 +22,19 @@ export function deviceTimeZone(): string {
 export const queryKeys = {
   stats: ['stats'] as const,
   payments: ['payments'] as const,
+  customers: ['customers'] as const,
 };
+
+/** Everyone who has paid before, for picking a returning customer (DECISIONS B17). */
+export function useCustomers() {
+  const token = useToken();
+  return useQuery({
+    queryKey: queryKeys.customers,
+    queryFn: ({ signal }) => apiRequest<CustomersResponse>('/customers', { token, signal }),
+    select: (data) => data.items,
+    staleTime: 60_000,
+  });
+}
 
 export function useStats() {
   const token = useToken();

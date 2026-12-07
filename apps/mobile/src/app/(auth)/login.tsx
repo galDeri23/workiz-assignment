@@ -5,16 +5,9 @@ import { StatusBar } from 'expo-status-bar';
 import { ChevronLeft } from 'lucide-react-native';
 import { useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-  type TextInputInstance,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import type { z } from 'zod';
 import { ApiRequestError } from '@/lib/api/client';
 import { useAuth } from '@/lib/auth/AuthProvider';
@@ -72,10 +65,7 @@ export default function LoginScreen() {
   const back = () => (router.canGoBack() ? router.back() : router.replace('/welcome'));
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardAvoidingView style={styles.flex} behavior="padding">
       <StatusBar style="dark" />
       <ScrollView
         style={styles.flex}

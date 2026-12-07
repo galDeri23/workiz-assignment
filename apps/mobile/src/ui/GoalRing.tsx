@@ -10,13 +10,15 @@ interface Props {
   label: string;
   caption: string;
   size?: number;
+  /** Ring thickness. */
+  stroke?: number;
 }
 
-const STROKE = 12;
+const DEFAULT_STROKE = 12;
 
 /** Yellow progress ring for the daily goal, animated when the value changes. */
-export function GoalRing({ fill, label, caption, size = 120 }: Props) {
-  const r = (size - STROKE) / 2;
+export function GoalRing({ fill, label, caption, size = 120, stroke = DEFAULT_STROKE }: Props) {
+  const r = (size - stroke) / 2;
   const circumference = 2 * Math.PI * r;
   const progress = useRef(new Animated.Value(0)).current;
   const [shown, setShown] = useState(0);
@@ -46,7 +48,7 @@ export function GoalRing({ fill, label, caption, size = 120 }: Props) {
           cy={size / 2}
           r={r}
           stroke={colors.bg.muted}
-          strokeWidth={STROKE}
+          strokeWidth={stroke}
           fill="none"
         />
         <Circle
@@ -54,7 +56,7 @@ export function GoalRing({ fill, label, caption, size = 120 }: Props) {
           cy={size / 2}
           r={r}
           stroke={colors.brand.yellow}
-          strokeWidth={STROKE}
+          strokeWidth={stroke}
           strokeLinecap="round"
           fill="none"
           strokeDasharray={`${circumference} ${circumference}`}

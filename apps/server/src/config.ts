@@ -20,6 +20,16 @@ const EnvSchema = z
     /** Random latency and transient 503s on payment creation (DECISIONS B6). */
     SIMULATE_FAILURES: Bool.default(true),
     DAILY_GOAL_CENTS: z.coerce.number().int().positive().default(1500_00),
+    /** The in-app assistant (DECISIONS B16). Without a key, /assistant/chat answers 503. */
+    OPENAI_API_KEY: z
+      .string()
+      .optional()
+      .transform((v) => v || undefined), // an empty OPENAI_API_KEY= means not set
+    OPENAI_MODEL: z.string().default('gpt-4.1-mini'),
+    /** Speech to text for voice questions. */
+    OPENAI_TRANSCRIBE_MODEL: z.string().default('gpt-4o-mini-transcribe'),
+    /** Any OpenAI-compatible endpoint (a proxy, Azure, a local stub). */
+    OPENAI_BASE_URL: z.url().default('https://api.openai.com/v1'),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.JWT_SECRET !== DEV_JWT_SECRET, {
     error: 'JWT_SECRET must be set in production',

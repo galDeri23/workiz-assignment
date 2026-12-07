@@ -9,6 +9,8 @@ export interface DrawerItem {
   label: string;
   icon: React.ComponentType<{ color: string; size: number; strokeWidth: number }>;
   onPress: () => void;
+  /** The screen on show: highlighted like the active tab. */
+  active?: boolean;
 }
 
 interface Props {
@@ -71,9 +73,19 @@ export function Drawer({ open, onClose, name, subtitle, items, onLogout }: Props
           </Text>
         </View>
         <View style={styles.list}>
-          {items.map(({ label, icon: Icon, onPress }) => (
-            <Row key={label} label={label} onPress={onPress}>
-              <Icon color={colors.text.primary} size={sizes.icon} strokeWidth={sizes.iconStroke} />
+          {items.map(({ label, icon: Icon, onPress, active }) => (
+            <Row
+              key={label}
+              label={label}
+              onPress={onPress}
+              active={active}
+              testID={`drawer-${label.toLowerCase().replace(/\s+/g, '-')}`}
+            >
+              <Icon
+                color={active ? colors.accent.green : colors.text.primary}
+                size={sizes.icon}
+                strokeWidth={active ? 2.25 : sizes.iconStroke}
+              />
             </Row>
           ))}
         </View>
@@ -91,22 +103,29 @@ function Row({
   label,
   onPress,
   children,
+  active,
   testID,
 }: {
   label: string;
   onPress: () => void;
   children: React.ReactNode;
+  active?: boolean;
   testID?: string;
 }) {
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.bg.page }]}
+      style={({ pressed }) => [
+        styles.row,
+        active && styles.rowActive,
+        pressed && { backgroundColor: colors.bg.page },
+      ]}
     >
       {children}
-      <Text>{label}</Text>
+      <Text variant={active ? 'bodyStrong' : 'body'}>{label}</Text>
     </Pressable>
   );
 }
@@ -138,6 +157,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   list: { flex: 1, paddingTop: spacing.sm },
+  rowActive: { backgroundColor: colors.pill.success.bg },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

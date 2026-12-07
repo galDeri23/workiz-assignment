@@ -1,29 +1,38 @@
 import type { Payment } from '@workiz/shared';
-import { CircleCheck, CircleX, Clock } from 'lucide-react-native';
-import { useEffect, useRef } from 'react';
+import { Check, CircleCheck, CircleX, Clock } from 'lucide-react-native';
+import { useEffect, useRef, type ComponentRef } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { formatCents, formatPaymentTime, methodDetail, shortId } from '@/lib/format';
 import { colors, fonts, radius, spacing } from '@/theme';
+import type { ScreenPoint } from './Confetti';
 import { Text } from './Text';
 
-const DONE_GREEN = 'rgba(80, 213, 140, 0.92)';
+/** Lets the scroll to the card finish before measuring where it is. */
+const MEASURE_DELAY_MS = 420;
 
 /**
  * A payment in the Workiz "Upcoming work" job-card style: overline (PAY #ID │ METHOD │
- * time), customer, method, amount and time boxes, status. `done` covers it in green
- * with "DONE", as Workiz does for a finished job.
+ * time), customer, method, amount and time boxes, status. `done` covers it in soft
+ * green with "DONE", as Workiz does for a finished job, and reports where it is on
+ * screen (`onDone`) so the confetti can burst out of it.
  */
 export function PaymentTile({
   payment,
   width,
   done,
+  onDone,
 }: {
   payment: Payment;
   width: number;
   done?: boolean;
+  onDone?: (center: ScreenPoint) => void;
 }) {
   const failed = payment.status === 'failed';
   const doneOpacity = useRef(new Animated.Value(0)).current;
+  const doneScale = useRef(new Animated.Value(0.6)).current;
+  const cardRef = useRef<ComponentRef<typeof View>>(null);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     Animated.timing(doneOpacity, {
@@ -31,11 +40,20 @@ export function PaymentTile({
       duration: done ? 350 : 600,
       useNativeDriver: true,
     }).start();
-  }, [done, doneOpacity]);
+    if (!done) return;
+    doneScale.setValue(0.6);
+    Animated.spring(doneScale, { toValue: 1, friction: 5, useNativeDriver: true }).start();
+    const timer = setTimeout(() => {
+      cardRef.current?.measureInWindow((x, y, w, h) =>
+        onDoneRef.current?.({ x: x + w / 2, y: y + h / 2 }),
+      );
+    }, MEASURE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [done, doneOpacity, doneScale]);
 
   const time = formatPaymentTime(payment.createdAt);
   return (
-    <View style={[styles.card, { width }]} testID={`tile-${payment.id}`}>
+    <View ref={cardRef} style={[styles.card, { width }]} testID={`tile-${payment.id}`}>
       <View style={styles.overline}>
         <Text style={styles.over} color={colors.accent.blue}>
           PAY #{shortId(payment.id)}
@@ -91,7 +109,12 @@ export function PaymentTile({
         style={[styles.done, { opacity: doneOpacity }]}
         accessibilityElementsHidden={!done}
       >
-        <Text style={styles.doneText}>DONE</Text>
+        <Animated.View style={[styles.doneMark, { transform: [{ scale: doneScale }] }]}>
+          <View style={styles.doneBadge}>
+            <Check size={26} color={colors.done.fg} strokeWidth={3} />
+          </View>
+          <Text style={styles.doneText}>DONE</Text>
+        </Animated.View>
       </Animated.View>
     </View>
   );
@@ -142,7 +165,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   done: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: DONE_GREEN,
+    backgroundColor: colors.done.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -152,6 +175,16 @@ const styles = StyleSheet.create({
     // Android clips text to its line box; Poppins needs ~1.3× the size.
     lineHeight: 68,
     letterSpacing: 6,
-    color: '#FFFFFF',
+    color: colors.done.fg,
+  },
+  doneMark: { alignItems: 'center', gap: spacing.xs },
+  doneBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 3,
+    borderColor: colors.done.fg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -41,6 +41,7 @@ export function useCreatePayment() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.stats });
       void queryClient.invalidateQueries({ queryKey: queryKeys.payments });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.customers });
     },
   });
 

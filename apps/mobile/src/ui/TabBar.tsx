@@ -1,5 +1,7 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { KeyboardEvents } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, sizes, spacing } from '@/theme';
 import { Text } from './Text';
@@ -7,6 +9,9 @@ import { Text } from './Text';
 /** White bar; the active tab is green (DESIGN_SYSTEM §5 TabBar). */
 export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const keyboardOpen = useKeyboardOpen();
+  // Typing in the assistant: give the keyboard and the message box the room.
+  if (keyboardOpen) return null;
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, spacing.sm) }]}>
       {state.routes.map((route, index) => {
@@ -35,6 +40,21 @@ export function TabBar({ state, descriptors, navigateToTab }: BottomTabBarProps)
       })}
     </View>
   );
+}
+
+function useKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    // "Will": the bar steps aside as the keyboard starts to rise, not after.
+    // A floating keyboard (or a hardware one) takes no room: keep the bar then.
+    const show = KeyboardEvents.addListener('keyboardWillShow', (e) => setOpen(e.height > 0));
+    const hide = KeyboardEvents.addListener('keyboardWillHide', () => setOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return open;
 }
 
 const styles = StyleSheet.create({

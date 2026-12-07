@@ -1,18 +1,8 @@
 import type { Payment, StatsResponse } from '@workiz/shared';
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
-import {
-  CalendarDays,
-  CalendarRange,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Menu,
-  ReceiptText,
-  Target,
-  WifiOff,
-} from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Menu, ReceiptText, WifiOff } from 'lucide-react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
   FlatList,
   Pressable,
@@ -27,35 +17,30 @@ import {
 import { useStats } from '@/lib/api/queries';
 import { clearCelebration, useCelebratedPayment } from '@/lib/celebration';
 import { useDrawer } from '@/lib/drawer';
-import { formatCents, formatPercent } from '@/lib/format';
-import { goalProgress, trend, type Trend } from '@/lib/stats';
-import { colors, fonts, radius, spacing } from '@/theme';
+import { goalProgress } from '@/lib/stats';
+import { colors, fonts, spacing } from '@/theme';
 import {
   AppHeader,
-  BottomSheet,
-  Card,
   Confetti,
+  type ScreenPoint,
   EmptyState,
-  GoalRing,
-  InsightsSection,
   headerIcon,
   LoadingState,
   PaymentTile,
   Screen,
-  SheetRow,
-  StatRow,
   Text,
-  WeekChart,
+  InsightsReport,
+  SectionHeader,
+  TodayHero,
+  UnpaidCard,
 } from '@/ui';
 
-type Display = 'today' | 'week';
-const DISPLAY_LABELS: Record<Display, string> = { today: 'Today', week: 'Last 7 days' };
 const DONE_VISIBLE_MS = 2600;
 
 /** Home, laid out like the Workiz app: greeting, overlapping card, payments carousel, dashboard. */
 export default function HomeScreen() {
   const { openDrawer } = useDrawer();
-  const { data, error, isPending, isRefetching, refetch, dataUpdatedAt } = useStats();
+  const { data, error, isPending, isRefetching, refetch } = useStats();
 
   // Fresh numbers whenever Home comes back into view (e.g. after a payment).
   useFocusEffect(
@@ -65,7 +50,14 @@ export default function HomeScreen() {
   );
 
   const goalBurst = useGoalCelebration(data);
-  const { doneId, burst: paymentBurst } = usePaymentCelebration(data);
+  const { doneId, burst: paymentBurst, burstFrom } = usePaymentCelebration(data);
+
+  // Back from a successful payment: start from the top, where the new card lands.
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const celebrating = useCelebratedPayment() !== null;
+  useEffect(() => {
+    if (celebrating) scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [celebrating]);
 
   return (
     <Screen>
@@ -74,6 +66,7 @@ export default function HomeScreen() {
         left={{ icon: <Menu {...headerIcon} />, onPress: openDrawer, label: 'Open menu' }}
       />
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />
@@ -83,16 +76,10 @@ export default function HomeScreen() {
           <Text style={styles.greeting} color={colors.text.onDark}>
             Hey Tech, here is your day
           </Text>
-          <View style={styles.updated}>
-            <Clock size={18} color={colors.text.overline} strokeWidth={1.75} />
-            <Text color={colors.text.overline}>
-              {data ? `Updated ${updatedTime(dataUpdatedAt)}` : 'Updating…'}
-            </Text>
-          </View>
         </View>
 
         {data ? (
-          <Dashboard stats={data} doneId={doneId} />
+          <Dashboard stats={data} doneId={doneId} onDone={burstFrom} />
         ) : isPending ? (
           <View style={styles.pad}>
             <LoadingState label="Loading your day…" />
@@ -108,14 +95,11 @@ export default function HomeScreen() {
           </View>
         )}
       </ScrollView>
-      <Confetti burstKey={goalBurst + paymentBurst} />
+      <Confetti burstKey={goalBurst} />
+      {/* Bursts out of the new payment's card once it's on screen. */}
+      <Confetti burstKey={paymentBurst.key} origin={paymentBurst.origin} />
     </Screen>
   );
-}
-
-function updatedTime(ms: number): string {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** Confetti + haptic when today's total crosses the goal while the app is open. */
@@ -145,13 +129,19 @@ function useGoalCelebration(stats: StatsResponse | undefined) {
 function usePaymentCelebration(stats: StatsResponse | undefined) {
   const celebrated = useCelebratedPayment();
   const [doneId, setDoneId] = useState<string | null>(null);
-  const [burst, setBurst] = useState(0);
+  const [burst, setBurst] = useState<{ key: number; origin: ScreenPoint | null }>({
+    key: 0,
+    origin: null,
+  });
+  const burstFrom = useCallback(
+    (origin: ScreenPoint) => setBurst((b) => ({ key: b.key + 1, origin })),
+    [],
+  );
   const arrived = !!celebrated && !!stats?.recent.some((p) => p.id === celebrated);
 
   useEffect(() => {
     if (!arrived || !celebrated) return;
     setDoneId(celebrated);
-    setBurst((b) => b + 1);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     clearCelebration();
   }, [arrived, celebrated]);
@@ -164,55 +154,47 @@ function usePaymentCelebration(stats: StatsResponse | undefined) {
     return () => clearTimeout(timer);
   }, [doneId]);
 
-  return { doneId, burst };
+  return { doneId, burst, burstFrom };
 }
 
-function Dashboard({ stats, doneId }: { stats: StatsResponse; doneId: string | null }) {
-  const [display, setDisplay] = useState<Display>('today');
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const goal = goalProgress(stats.today.collectedCents, stats.dailyGoalCents);
-
+/**
+ * Home, top to bottom from "now" to "over time": today against the goal, the latest
+ * payments, money to go back for, then the numbers grouped as money, rhythm and customers.
+ */
+function Dashboard({
+  stats,
+  doneId,
+  onDone,
+}: {
+  stats: StatsResponse;
+  doneId: string | null;
+  onDone: (center: ScreenPoint) => void;
+}) {
   return (
     <>
       {/* Overlaps the header, like Workiz "Needs Attention". */}
-      <Pressable
-        style={styles.goalCard}
-        onPress={() => router.navigate('/payments')}
-        accessibilityRole="button"
-        accessibilityLabel={`Today's goal ${formatPercent(goal.ratio)}. ${goal.reached ? 'Reached' : `${formatCents(goal.remainingCents)} to go`}. Open reports`}
-      >
-        <View style={styles.goalIcon}>
-          <Target size={22} color={colors.brand.yellowPressed} strokeWidth={2} />
-        </View>
-        <View style={styles.flex}>
-          <Text style={styles.goalTitle} numberOfLines={2}>
-            Today's goal{' '}
-            <Text style={styles.goalTitle} color={colors.pill.purple.fg}>
-              ({formatPercent(goal.ratio)})
-            </Text>
-          </Text>
-          <Text variant="caption" color={colors.text.secondary}>
-            {goal.reached
-              ? 'Reached. Nice work! 🎉'
-              : `${formatCents(goal.remainingCents)} to go of ${formatCents(stats.dailyGoalCents)}`}
-          </Text>
-        </View>
-        <GoalRing fill={goal.fill} label="" caption="" size={40} />
-        <ChevronRight size={24} color={colors.text.primary} strokeWidth={2} />
-      </Pressable>
+      <View style={styles.heroCard}>
+        <TodayHero stats={stats} onPress={() => router.navigate('/payments')} />
+      </View>
 
       {/* Latest payments */}
-      <View style={styles.sectionHead}>
-        <Text style={styles.section}>Latest payments</Text>
-        {stats.recent.length > 0 ? (
-          <Pressable
-            onPress={() => router.navigate('/payments')}
-            hitSlop={8}
-            accessibilityRole="link"
-          >
-            <Text color={colors.text.link}>See all</Text>
-          </Pressable>
-        ) : null}
+      <View style={[styles.pad, styles.firstHead]}>
+        <SectionHeader
+          icon={ReceiptText}
+          title="Latest payments"
+          subtitle="Your last five, newest first"
+          right={
+            stats.recent.length > 0 ? (
+              <Pressable
+                onPress={() => router.navigate('/payments')}
+                hitSlop={8}
+                accessibilityRole="link"
+              >
+                <Text color={colors.text.link}>See all</Text>
+              </Pressable>
+            ) : undefined
+          }
+        />
       </View>
       {stats.recent.length === 0 ? (
         <View style={styles.pad}>
@@ -224,65 +206,41 @@ function Dashboard({ stats, doneId }: { stats: StatsResponse; doneId: string | n
           />
         </View>
       ) : (
-        <PaymentCarousel payments={stats.recent} doneId={doneId} />
+        <PaymentCarousel payments={stats.recent} doneId={doneId} onDone={onDone} />
       )}
 
-      {/* Dashboard */}
-      <View style={styles.sectionHead}>
-        <Text style={styles.section}>Dashboard</Text>
-        <Pressable
-          style={styles.display}
-          onPress={() => setPickerOpen(true)}
-          accessibilityRole="button"
-          accessibilityLabel={`Display: ${DISPLAY_LABELS[display]}. Change`}
-          testID="display-picker"
-        >
-          <Text color={colors.text.primary}>
-            Display: <Text variant="bodyStrong">{DISPLAY_LABELS[display]}</Text>
-          </Text>
-          <ChevronDown size={18} color={colors.text.primary} strokeWidth={2} />
-        </Pressable>
-      </View>
-      <View style={styles.pad}>
-        {display === 'today' ? <TodayCard stats={stats} /> : <WeekCard stats={stats} />}
-      </View>
+      {/* Declines nobody collected since: money to go back for. */}
+      {stats.unpaid.items.length > 0 ? (
+        <View style={[styles.pad, styles.unpaid]}>
+          <UnpaidCard
+            unpaid={stats.unpaid}
+            onRetry={(item) =>
+              router.push({
+                pathname: '/add-payment',
+                params: { amount: String(item.amountCents), customer: item.customerName },
+              })
+            }
+          />
+        </View>
+      ) : null}
 
-      {/* Insights */}
-      <View style={styles.sectionHead}>
-        <Text style={styles.section}>Insights</Text>
-        <Text color={colors.text.tertiary}>Last 4 weeks</Text>
+      {/* The numbers: money, rhythm, customers. */}
+      <View style={[styles.pad, styles.report]} testID="insights">
+        <InsightsReport stats={stats} />
       </View>
-      <View style={styles.pad} testID="insights">
-        <InsightsSection stats={stats} />
-      </View>
-
-      <BottomSheet open={pickerOpen} onClose={() => setPickerOpen(false)} title="Display">
-        <SheetRow
-          icon={CalendarDays}
-          title="Today"
-          subtitle="So far today, compared with yesterday"
-          testID="display-today"
-          onPress={() => {
-            setDisplay('today');
-            setPickerOpen(false);
-          }}
-        />
-        <SheetRow
-          icon={CalendarRange}
-          title="Last 7 days"
-          subtitle="The week so far, by day and method"
-          testID="display-week"
-          onPress={() => {
-            setDisplay('week');
-            setPickerOpen(false);
-          }}
-        />
-      </BottomSheet>
     </>
   );
 }
 
-function PaymentCarousel({ payments, doneId }: { payments: Payment[]; doneId: string | null }) {
+function PaymentCarousel({
+  payments,
+  doneId,
+  onDone,
+}: {
+  payments: Payment[];
+  doneId: string | null;
+  onDone: (center: ScreenPoint) => void;
+}) {
   const { width } = useWindowDimensions();
   const tileWidth = Math.min(width - spacing.screen * 2 - 28, 420);
   const step = tileWidth + spacing.md;
@@ -307,7 +265,12 @@ function PaymentCarousel({ payments, doneId }: { payments: Payment[]; doneId: st
         data={payments}
         keyExtractor={(p) => p.id}
         renderItem={({ item }) => (
-          <PaymentTile payment={item} width={tileWidth} done={item.id === doneId} />
+          <PaymentTile
+            payment={item}
+            width={tileWidth}
+            done={item.id === doneId}
+            onDone={item.id === doneId ? onDone : undefined}
+          />
         )}
         ItemSeparatorComponent={CarouselGap}
         showsHorizontalScrollIndicator={false}
@@ -330,81 +293,6 @@ function CarouselGap() {
   return <View style={{ width: spacing.md }} />;
 }
 
-function TodayCard({ stats }: { stats: StatsResponse }) {
-  const goal = goalProgress(stats.today.collectedCents, stats.dailyGoalCents);
-  return (
-    <Card>
-      <Text style={styles.cardTitle}>Today</Text>
-      <StatRow
-        dot={colors.dot.blue}
-        label="Collected"
-        value={formatCents(stats.today.collectedCents)}
-      />
-      <StatRow dot={colors.dot.green} label="Payments" value={String(stats.today.count)} />
-      <StatRow
-        dot={colors.dot.orange}
-        label="vs. yesterday, same time"
-        value={trendText(trend(stats.today.collectedCents, stats.today.previousCollectedCents))}
-      />
-      <StatRow
-        dot={colors.dot.purple}
-        label="Daily goal"
-        value={`${formatPercent(goal.ratio)} of ${formatCents(stats.dailyGoalCents).replace('.00', '')}`}
-        last
-      />
-    </Card>
-  );
-}
-
-function WeekCard({ stats }: { stats: StatsResponse }) {
-  const { cardCents, checkCents } = stats.methodSplit;
-  const splitTotal = cardCents + checkCents;
-  const share = (c: number) => (splitTotal ? `  ·  ${formatPercent(c / splitTotal)}` : '');
-  return (
-    <Card>
-      <Text style={styles.cardTitle}>Last 7 days</Text>
-      <StatRow
-        dot={colors.dot.blue}
-        label="Collected"
-        value={formatCents(stats.last7Days.collectedCents)}
-      />
-      <StatRow dot={colors.dot.green} label="Payments" value={String(stats.last7Days.count)} />
-      <StatRow
-        dot={colors.dot.orange}
-        label="vs. previous 7 days"
-        value={trendText(
-          trend(stats.last7Days.collectedCents, stats.last7Days.previousCollectedCents),
-        )}
-      />
-      <StatRow
-        dot={colors.dot.yellow}
-        label="Card"
-        value={`${formatCents(cardCents)}${share(cardCents)}`}
-      />
-      <StatRow
-        dot={colors.dot.purple}
-        label="Check"
-        value={`${formatCents(checkCents)}${share(checkCents)}`}
-      />
-      <StatRow
-        dot={colors.accent.red}
-        label="Success rate"
-        value={stats.successRate === null ? '—' : formatPercent(stats.successRate)}
-        last
-      />
-      <View style={styles.chart}>
-        <WeekChart days={stats.daily} goalCents={stats.dailyGoalCents} />
-      </View>
-    </Card>
-  );
-}
-
-function trendText(t: Trend): string {
-  if (t.direction === 'flat') return 'Same';
-  const arrow = t.direction === 'up' ? '▲' : '▼';
-  return t.pct === null ? `${arrow} Up` : `${arrow} ${t.pct}%`;
-}
-
 const HERO_OVERLAP = 40;
 
 const styles = StyleSheet.create({
@@ -419,56 +307,12 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   greeting: { fontFamily: fonts.regular, fontSize: 20, lineHeight: 28 },
-  updated: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  goalCard: {
-    marginTop: -HERO_OVERLAP,
-    marginHorizontal: spacing.screen,
-    backgroundColor: colors.bg.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    boxShadow: '0 4px 12px rgba(59, 75, 82, 0.10)',
-  },
-  goalIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.square,
-    backgroundColor: '#FDF6CC',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  goalTitle: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text.primary },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.screen,
-    marginTop: spacing.xxl,
-    marginBottom: spacing.lg,
-  },
-  section: { fontFamily: fonts.semibold, fontSize: 22, lineHeight: 30, color: colors.text.primary },
+  heroCard: { marginTop: -HERO_OVERLAP, marginHorizontal: spacing.screen },
+  firstHead: { marginTop: spacing.xl, marginBottom: spacing.md },
+  report: { marginTop: spacing.xxl },
   carousel: { paddingHorizontal: spacing.screen, paddingBottom: spacing.sm },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.md },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.bg.muted },
   dotActive: { width: 34, backgroundColor: colors.text.primary },
-  display: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.bg.muted,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.pill,
-  },
-  cardTitle: {
-    fontFamily: fonts.semibold,
-    fontSize: 18,
-    color: colors.text.primary,
-    paddingBottom: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border.divider,
-  },
-  chart: { marginTop: spacing.lg },
+  unpaid: { marginTop: spacing.xl },
 });
