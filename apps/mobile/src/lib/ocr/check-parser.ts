@@ -320,7 +320,7 @@ export function confirmedCheck(tally: CheckTally, needed = CHECK_READS_NEEDED): 
   const best = (counts: Record<string, number>, verified?: (value: string) => boolean) => {
     const reads = Object.entries(counts);
     // OCR drops digits far more often than it adds them, so a read that fits inside a
-    // longer one (54739805 in 5473119805) also counts for it, once that was read twice.
+    // longer one (70125698 in 7012345698) also counts for it, once that was read twice.
     const scored = reads.map(([value, own]) => {
       const absorbed = reads
         .filter(([other]) => other.length < value.length && isSubsequence(other, value))

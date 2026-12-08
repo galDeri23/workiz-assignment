@@ -117,10 +117,10 @@ describe('parseCheckText', () => {
   });
 
   it('reads a business check whose check number is printed at the top', () => {
-    expect(parseCheckText(checkFront(`PO006575079# ${BOFA} 5473119805`, '6575079'))).toEqual({
+    expect(parseCheckText(checkFront(`PO004820317# ${BOFA} 7012345698`, '4820317'))).toEqual({
       routingNumber: BOFA,
-      accountNumber: '5473119805',
-      checkNumber: '6575079',
+      accountNumber: '7012345698',
+      checkNumber: '4820317',
     });
   });
 
@@ -204,10 +204,10 @@ describe('tallyCheck / confirmedCheck', () => {
   });
 
   it('counts a read with dropped digits for the full number', () => {
-    const full = read(null, '5473119805', null);
-    const short = read(null, '54739805', null);
+    const full = read(null, '7012345698', null);
+    const short = read(null, '70125698', null);
     const tally = tallyOf(full, full, short, short, short);
-    expect(confirmedCheck(tally).accountNumber).toBe('5473119805');
+    expect(confirmedCheck(tally).accountNumber).toBe('7012345698');
   });
 
   it('ignores fields a frame missed', () => {
