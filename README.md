@@ -92,6 +92,27 @@ Scanning goes through the same rules: a misread card or MICR line fails a checks
 - **Reports pagination** uses a keyset cursor (time + id of the last item), which stays correct when new payments arrive between pages. Totals come from the server and cover the whole result, not just the loaded page.
 - **Redis as the store.** Fine at this scale. At larger scale I'd add per-method/status indexes or move payments to a SQL database.
 
+## Card and check data
+
+**Nothing sensitive is stored, so there is nothing sensitive to encrypt or leak.**
+
+| Data                                  | Stored?                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| Full card number, CVV                 | Never. The server uses them in memory for the charge and drops them      |
+| Card brand, last 4, expiry month/year | Yes, to show the payment ("Visa •••• 4242")                              |
+| Check account number                  | Last 4 only                                                              |
+| Routing number, check number          | Yes. A routing number is a public bank identifier printed on every check |
+
+- **Logs:** request bodies aren't logged, and card number, CVV and the `Authorization` header are redacted in case one ever is.
+- **Idempotency:** the stored fingerprint of a request is an HMAC with a server secret, not the body, so a card number can't be recovered from it.
+- **Errors:** validation errors return a message per field ("Card number is not valid"), never the value that was sent.
+- **On the phone:** card details live in memory only while the payment screen is open. Scans are read on the device and both photos are deleted right after; no image is kept or uploaded. The session token is in the Android keystore.
+- **In transit:** HTTPS to the API.
+- **Ask Workiz:** the model sees at most the last 4 digits of a card. Recordings are deleted after transcription.
+- **Tested:** the payments tests check that the full number and CVV aren't in Redis or in the response; the assistant tests check that only the last 4 digits reach the model.
+
+**In production** the card wouldn't reach this server at all: the app would tokenize it with the processor's SDK (e.g. Stripe Terminal for card-present payments) and the API would only see a token, which keeps the backend out of PCI DSS scope. Customer names would be encrypted at rest, and replaced with aliases before anything is sent to an AI model.
+
 ## Running locally
 
 Requirements: Node 22+ (`.nvmrc`), Docker (for Redis). For the app on a phone: an Android device or emulator.
