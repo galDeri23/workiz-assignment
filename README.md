@@ -2,7 +2,7 @@
 
 A React Native (Expo) app for field technicians to collect **card** and **check** payments on the job, backed by a Node.js (Fastify) + Redis API.
 
-- **Android APK:** [download](https://expo.dev/artifacts/eas/rivbZ7Dm2nxThe1baRV7bnSzMMEc3t_QrS3B7bA0hfU.apk) (Android 8+, allow installs from your browser)
+- **Android APK:** [download](https://expo.dev/artifacts/eas/fREYYTj6mocOyR8FcajWKOSDj7a0qWEJm0KC2JQT7Fw.apk) (Android 8+, allow installs from your browser)
 - **Demo video:** _coming soon_
 - **Live API:** https://server-production-fff77638.up.railway.app (`GET /health`)
 
